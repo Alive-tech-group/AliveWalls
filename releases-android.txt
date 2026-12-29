@@ -1,0 +1,6 @@
+# AliveWall Android Official Releases Registry (Alive Tech Group • Mas_7er — https://t.me/mas_7er)
+# Repository: https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable
+# Format: version | sha256 | filename | download_url | notes
+# AliveWall strictly verifies BOTH the installed APK AND downloaded APK updates against this file.
+
+1.0.0 | E6FC5A49DB9E211BE4589FD599D63E4B8BD79960F5B7CCB83C613844B43D139E | AliveWall-Android.apk | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Android.apk | Initial Stable Android Release (Material 3 Expressive, Google HCT 2021/2025/2026 & CMF Monet Engine, Shizuku & Root)

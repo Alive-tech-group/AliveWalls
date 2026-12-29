@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AliveWall</string>
+    <string name="wallpaper_description">Interactive web, WebGL, shader, and video live wallpapers powered by hardware-accelerated rendering.</string>
+</resources>

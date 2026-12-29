@@ -10,12 +10,15 @@
 
 <p>
   <a href="https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable">
-    <img alt="Download Stable" src="https://img.shields.io/badge/Download-Stable%20v1.0.0-6366F1?style=for-the-badge&logo=windows11&logoColor=white" />
+    <img alt="Download Windows Stable" src="https://img.shields.io/badge/Windows-Stable%20v1.0.1-6366F1?style=for-the-badge&logo=windows11&logoColor=white" />
+  </a>
+  <a href="https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable">
+    <img alt="Download Android Stable" src="https://img.shields.io/badge/Android-Stable%20v1.0.0-10B981?style=for-the-badge&logo=android&logoColor=white" />
   </a>
   <a href="https://t.me/mas_7er">
     <img alt="Developer Mas_7er" src="https://img.shields.io/badge/Dev-Mas__7er-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" />
   </a>
-  <a href="releases.txt">
+  <a href="releases-android.txt">
     <img alt="SHA-256 Verified" src="https://img.shields.io/badge/Releases-SHA--256%20Verified-10B981?style=for-the-badge&logo=shield&logoColor=white" />
   </a>
 </p>
@@ -168,6 +171,17 @@ dotnet test AliveWall.Tests\AliveWall.Tests.csproj -c Release
 # Build AliveWall-Setup.exe, clean Source ZIP, and update releases.txt SHA-256 hashes:
 powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version "1.0.0" -Notes "Initial Stable Release"
 ```
+
+---
+
+## AliveWall for Android (`v1.0.0`)
+
+- **Interactive Web, Video, Photo & URL Live Wallpapers**: Full `LivelyProperties.json` support, single/multi-ZIP & backup archive import/export, direct *Open With* `.zip` integration, live hardware blur/dim effects, saved presets, Focus/Zen mode, and auto-hibernation.
+- **Material 3 Expressive UI**: Essentials-inspired floating island dock, 120Hz smooth gesture navigation, predictive back, and async thumbnail caching.
+- **Google HCT Monet Color Engine (`2021` / `2025` / `2026` + `CMF`)**: Extracts colors directly from your **final customized** live wallpaper and syncs Android system Material You colors via **Root (`libsu` 137-token `FabricatedOverlay`)** or **Shizuku** (including Samsung One UI `SemWT_G_MonetPalette` refresh & guard).
+- **Strict SHA-256 Update Verification**: Every official Android APK release is verified strictly against [`releases-android.txt`](releases-android.txt) before installation.
+
+Download **`AliveWall-Android.apk`** from [**GitHub Stable Releases**](https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable) and verify its hash against [`releases-android.txt`](releases-android.txt).
 
 ---
 

@@ -29,7 +29,8 @@
 
 <br/>
 
-<!-- ADD IMAGE HERE: Library Hero Screenshot (Library over Bubble Drift) -->
+<img width="1919" height="1079" alt="Screenshot 2026-12-29 115605" src="https://github.com/user-attachments/assets/9793920d-1595-4a84-acac-82b508538db0" />
+
 
 </div>
 
@@ -47,7 +48,7 @@ Built around a flexible rendering architecture by **Alive Tech Group** (Lead Dev
 
 ## Real-Time Customization & Live Effects
 
-<!-- ADD IMAGE HERE: Floating Customize Window Screenshot (Customize over Water Sphere) -->
+<img width="1919" height="1079" alt="Screenshot 2026-12-29 115648" src="https://github.com/user-attachments/assets/cd4c6a4f-d34e-4b9f-afcc-de42d87ebec6" />
 
 - **Compact Floating Customize Window**: Adjust real-time scene sliders, styles, toggles, and color pickers directly over your live desktop — the window's translucent Windows 11 Tabbed material adapts dynamically to the active wallpaper.
 - **Quick Blur & Dim Effects + Saved Presets**: Add subtle depth-of-field blur (`0–24px`) or ambient dimming (`0–80%`) to any wallpaper, and save unlimited named presets per scene.

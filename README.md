@@ -9,9 +9,8 @@
 **AliveWall** is a dynamic visual environment crafted for Windows 11 — uniting real-time WebGL/3D scenes, hardware-accelerated video, interactive shaders, and deep Windows shell integration inside a native Fluent Design experience.
 
 <p>
-  <a href="https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable">
-    <img alt="Download Stable" src="https://img.shields.io/badge/Download-Stable%20v1.0.0-6366F1?style=for-the-badge&logo=windows11&logoColor=white" />
-  </a>
+<img width="1919" height="1079" alt="Screenshot 2026-12-29 115605" src="https://github.com/user-attachments/assets/1b1a8bcc-e8fb-42db-9600-b9efeb399dd4" />
+
   <a href="https://t.me/mas_7er">
     <img alt="Developer Mas_7er" src="https://img.shields.io/badge/Dev-Mas__7er-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" />
   </a>

@@ -9,8 +9,9 @@
 **AliveWall** is a dynamic visual environment crafted for Windows 11 — uniting real-time WebGL/3D scenes, hardware-accelerated video, interactive shaders, and deep Windows shell integration inside a native Fluent Design experience.
 
 <p>
-<img width="1919" height="1079" alt="Screenshot 2026-12-29 115605" src="https://github.com/user-attachments/assets/1b1a8bcc-e8fb-42db-9600-b9efeb399dd4" />
-
+  <a href="https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable">
+    <img alt="Download Stable" src="https://img.shields.io/badge/Download-Stable%20v1.0.0-6366F1?style=for-the-badge&logo=windows11&logoColor=white" />
+  </a>
   <a href="https://t.me/mas_7er">
     <img alt="Developer Mas_7er" src="https://img.shields.io/badge/Dev-Mas__7er-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" />
   </a>
@@ -28,7 +29,7 @@
 
 <br/>
 
-<img src="docs/screenshots/library-hero.jpg" alt="AliveWall Windows 11 Tabbed Library" width="100%" />
+<!-- ADD IMAGE HERE: Library Hero Screenshot (Library over Bubble Drift) -->
 
 </div>
 
@@ -46,9 +47,7 @@ Built around a flexible rendering architecture by **Alive Tech Group** (Lead Dev
 
 ## Real-Time Customization & Live Effects
 
-<div align="center">
-  <img src="docs/screenshots/live-customize.jpg" alt="AliveWall Floating Customize Window over 3D Water Sphere" width="100%" />
-</div>
+<!-- ADD IMAGE HERE: Floating Customize Window Screenshot (Customize over Water Sphere) -->
 
 - **Compact Floating Customize Window**: Adjust real-time scene sliders, styles, toggles, and color pickers directly over your live desktop — the window's translucent Windows 11 Tabbed material adapts dynamically to the active wallpaper.
 - **Quick Blur & Dim Effects + Saved Presets**: Add subtle depth-of-field blur (`0–24px`) or ambient dimming (`0–80%`) to any wallpaper, and save unlimited named presets per scene.

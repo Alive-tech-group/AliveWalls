@@ -1,0 +1,24 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Ferrofluid",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "Glossy black ferrofluid in 3D: hover raises soft spikes, hold the mouse for a wider field and razor-sharp needles. Studio, neon and custom lighting.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "ferrofluid",
+                 "liquid",
+                 "3d",
+                 "interactive",
+                 "cursor",
+                 "dark"
+             ],
+    "Version":  2,
+    "Id":  "builtin-lively-ferrofluid"
+}

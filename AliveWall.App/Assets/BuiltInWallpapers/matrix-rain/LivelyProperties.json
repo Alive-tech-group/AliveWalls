@@ -1,0 +1,8 @@
+{
+  "rainColor": { "type": "color", "text": "Rain Color", "value": "#22C55E" },
+  "bgColor": { "type": "color", "text": "Background Color", "value": "#050A07" },
+  "speed": { "type": "slider", "text": "Fall Speed", "min": 0.4, "max": 3.0, "value": 1.1, "step": 0.1 },
+  "fontSize": { "type": "slider", "text": "Glyph Size", "min": 12, "max": 28, "value": 16, "step": 2 },
+  "charset": { "type": "dropdown", "text": "Character Set", "value": 0, "items": ["Katakana Mix", "Binary (0/1)", "Hexadecimal", "ASCII Cyber"] },
+  "glow": { "type": "checkbox", "text": "Glowing Tips", "value": true }
+}

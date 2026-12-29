@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luce</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0a0f1e;}
+  canvas{display:block;width:100vw;height:100vh;}
+  #diag{position:fixed;right:10px;bottom:10px;z-index:10;display:none;
+        font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#cfe3ff;
+        background:rgba(6,8,14,.72);border:1px solid rgba(160,190,255,.22);
+        border-radius:6px;padding:8px 10px;white-space:pre;pointer-events:none;
+        text-shadow:0 1px 2px rgba(0,0,0,.9);max-width:46vw;}
+  #err{position:fixed;left:0;right:0;bottom:0;z-index:11;display:none;
+       font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#fff;
+       background:#a3131f;padding:6px 10px;white-space:pre-wrap;pointer-events:none;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag"></div>
+<div id="err"></div>
+
+<!-- ===================================================================
+     1. GUARDIA E BRIDGE — registrati per primi, prima di qualunque altro
+        script. Lively puo' chiamare i callback prima che la scena esista.
+     =================================================================== -->
+<script>
+var LB = {
+  props: {},          // ultimo valore per nome, in coda
+  playback: null,     // ultimo stato di pausa in coda
+  onProp: null,       // riempito da connect()
+  onPlayback: null,
+  errors: []
+};
+(function () {
+  function shout(msg) {
+    LB.errors.push(msg);
+    var e = document.getElementById('err');
+    if (e) { e.style.display = 'block'; e.textContent = LB.errors.slice(-3).join('\n'); }
+  }
+  window.addEventListener('error', function (ev) {
+    shout('ERRORE: ' + (ev.message || ev.error) + ' @' + (ev.lineno || '?'));
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    shout('PROMISE: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason));
+  });
+
+  window.livelyPropertyListener = function (name, val) {
+    if (LB.onProp) LB.onProp(name, val); else LB.props[name] = val;
+  };
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = d;
+    try { if (typeof d === 'string') s = JSON.parse(d); } catch (e) { s = null; }
+    var paused = !!(s && s.IsPaused);
+    if (LB.onPlayback) LB.onPlayback(paused); else LB.playback = paused;
+  };
+  // Definiti anche se non richiesti in Arguments: costano nulla e evitano
+  // che un flag acceso a mano dal pannello di Lively trovi il vuoto.
+  window.livelyAudioListener = function () {};
+  window.livelyCurrentTrack = function () {};
+  window.livelySystemInformation = function () {};
+})();
+</script>
+
+<!-- ===================================================================
+     2. CORE-LITE — loop demand-driven, qualita' con degrado monodirezionale,
+        molla del puntatore a passo fisso, diagnostica. Nessuna grafica.
+     =================================================================== -->
+<script>
+var Core = (function () {
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+
+  // --- PRNG deterministico per indice ------------------------------------
+  function hash01(n, salt) {
+    var x = Math.sin((n + 1) * 127.1 + (salt || 0) * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function rndAt(i, salt, a, b) { return a + (b - a) * hash01(i, salt); }
+
+  // --- loop --------------------------------------------------------------
+  function createFrameLoop(draw) {
+    var fps = 30, paused = false, hidden = false, raf = 0, timer = 0;
+    var last = 0, deadline = 0, running = false;
+
+    function stop() {
+      running = false;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (timer) { clearTimeout(timer); timer = 0; }
+    }
+    function tick(now) {
+      raf = 0;
+      var dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
+      last = now;
+      draw(dt, now);
+      if (!running) return;
+      var period = 1000 / fps;
+      deadline += period;
+      if (deadline < now) deadline = now + period;
+      var wait = deadline - performance.now() - 3;
+      if (wait > 1) timer = setTimeout(function () { timer = 0; raf = requestAnimationFrame(tick); }, wait);
+      else raf = requestAnimationFrame(tick);
+    }
+    function start() {
+      if (running || paused || hidden) return;
+      running = true; last = 0; deadline = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+    document.addEventListener('visibilitychange', function () {
+      hidden = document.hidden; if (hidden) stop(); else start();
+    });
+    return {
+      start: start, stop: stop,
+      setFps: function (v) { fps = v; },
+      setPaused: function (p) { paused = p; if (p) stop(); else start(); },
+      invalidate: function () { if (!running) { last = 0; draw(1 / 60, performance.now()); } },
+      isRunning: function () { return running; }
+    };
+  }
+
+  // --- qualita' ----------------------------------------------------------
+  var PRESETS = {
+    eco:      { fps: 20, maxPixels: 1.05e6, dpr: 1.00, detail: 0.60 },
+    balanced: { fps: 30, maxPixels: 1.80e6, dpr: 1.25, detail: 1.00 },
+    detail:   { fps: 60, maxPixels: 3.00e6, dpr: 1.50, detail: 1.00 }
+  };
+  var STEPS = [
+    { scale: 1.00, detail: 1.00 }, { scale: 0.90, detail: 1.00 },
+    { scale: 0.80, detail: 1.00 }, { scale: 0.72, detail: 1.00 },
+    { scale: 0.72, detail: 0.75 }, { scale: 0.72, detail: 0.55 }
+  ];
+  function createQuality(level, onChange) {
+    var preset = PRESETS[level] || PRESETS.balanced;
+    var step = 0, ema = 0, over = 0, locked = false;
+    function state() {
+      var s = STEPS[step];
+      return { fps: preset.fps, maxPixels: preset.maxPixels * s.scale * s.scale,
+               dpr: preset.dpr, scale: s.scale, detail: preset.detail * s.detail, step: step };
+    }
+    return {
+      get: state,
+      lock: function () { locked = true; },
+      isLocked: function () { return locked; },
+      setLevel: function (l, byUser) {
+        preset = PRESETS[l] || PRESETS.balanced;
+        if (byUser) locked = true;
+        step = 0; ema = 0; over = 0; onChange(state());
+      },
+      sample: function (costMs) {
+        if (locked || step >= STEPS.length - 1) return;
+        var budget = 1000 / preset.fps;
+        ema = ema * 0.96 + costMs * 0.04;
+        if (ema > budget * 0.85) { if (++over > 80) { over = 0; step++; onChange(state()); } }
+        else over = Math.max(0, over - 1);
+      },
+      cost: function () { return ema; }
+    };
+  }
+
+  // --- canvas ------------------------------------------------------------
+  function fitCanvas(canvas, dprMax, maxPixels) {
+    var w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    var dpr = Math.min(window.devicePixelRatio || 1, dprMax);
+    var pw = w * dpr, ph = h * dpr;
+    var k = Math.min(1, Math.sqrt(maxPixels / (pw * ph)));
+    pw = Math.max(2, Math.round(pw * k)); ph = Math.max(2, Math.round(ph * k));
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    return { w: pw, h: ph, cssW: w, cssH: h };
+  }
+
+  // --- puntatore ---------------------------------------------------------
+  // Molla smorzata, periodo 1,0 s, zeta 0,48: piccolo sottopassaggio in coda.
+  // Integrata a passo fisso 1/120 s, altrimenti a 20 fps diverge.
+  function createPointer() {
+    var px = -1e6, py = -1e6, has = false;
+    var vx = 0, vy = 0, lastT = 0;
+    var push = 0, s = 0, sv = 0, acc = 0;
+    var w = TAU / 1.0, k = w * w, c = 2 * 0.48 * w, DECAY = 6.5;
+
+    function move(x, y) {
+      var now = performance.now(), dt = lastT ? (now - lastT) / 1000 : 0;
+      if (has && dt > 0.001 && dt < 0.3) {
+        var nvx = (x - px) / dt, nvy = (y - py) / dt, a = 1 - Math.exp(-dt * 14);
+        vx += (nvx - vx) * a; vy += (nvy - vy) * a;
+      }
+      px = x; py = y; lastT = now; has = true; push = 1;
+    }
+    document.addEventListener('mousemove', function (e) { move(e.clientX, e.clientY); }, { passive: true });
+    document.addEventListener('pointermove', function (e) { move(e.clientX, e.clientY); }, { passive: true });
+
+    return {
+      update: function (dt) {
+        acc += dt;
+        var H = 1 / 120, n = 0;
+        while (acc >= H && n++ < 40) {
+          push *= Math.exp(-DECAY * H);
+          sv += (k * (push - s) - c * sv) * H;
+          s += sv * H;
+          vx *= Math.exp(-2.5 * H); vy *= Math.exp(-2.5 * H);
+          acc -= H;
+        }
+      },
+      has: function () { return has; },
+      x: function () { return px; }, y: function () { return py; },
+      vx: function () { return vx; }, vy: function () { return vy; },
+      strength: function () { return s; },
+      // caduta non lineare, clampata a 0 (durante il rimbalzo s e' negativa)
+      influence: function (x, y, radius) {
+        if (!has) return 0;
+        var dx = x - px, dy = y - py, d = Math.sqrt(dx * dx + dy * dy);
+        if (d >= radius) return 0;
+        var f = 1 - d / radius;
+        return Math.max(0, s) * f * f * (3 - 2 * f);
+      },
+      // tasso di avvicinamento: reagisce a un movimento VERSO l'elemento
+      looming: function (x, y) {
+        if (!has) return 0;
+        var dx = x - px, dy = y - py, d = Math.sqrt(dx * dx + dy * dy) + 1;
+        return Math.max(0, -(vx * dx + vy * dy) / (d * d));
+      }
+    };
+  }
+
+  // --- diagnostica -------------------------------------------------------
+  function createDiagnostics(el, extra) {
+    var on = false, frames = 0, t0 = performance.now(), fps = 0, next = 0;
+    return {
+      set: function (v) { on = !!v; el.style.display = on ? 'block' : 'none'; },
+      isOn: function () { return on; },
+      frame: function (now) {
+        frames++;
+        if (now - t0 >= 250) { fps = frames / ((now - t0) / 1000); frames = 0; t0 = now; }
+        if (!on || now < next) return;
+        next = now + 250;
+        el.textContent = 'fps ' + fps.toFixed(1) + extra() +
+          '\nerrori: ' + (LB.errors.length ? LB.errors[LB.errors.length - 1] : 'nessuno');
+      },
+      fps: function () { return fps; }
+    };
+  }
+
+  return {
+    TAU: TAU, clamp: clamp, lerp: lerp, smoothstep: smoothstep,
+    hash01: hash01, rndAt: rndAt,
+    createFrameLoop: createFrameLoop, createQuality: createQuality,
+    fitCanvas: fitCanvas, createPointer: createPointer, createDiagnostics: createDiagnostics
+  };
+})();
+</script>
+
+<!-- ===================================================================
+     3. LA SCENA — campo di luce in WebGL.
+        Nessuna forma disegnata: solo sorgenti gaussiane mescolate in spazio
+        lineare, piu' piani geometrici che ricolorano cio' che sta dietro.
+     =================================================================== -->
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+
+uniform vec2  uRes;
+uniform float uTime;
+uniform vec4  uBlob[16];   // xy centro (px), z raggio (px), w intensita'
+uniform vec4  uShape[16];  // x cos, y sin, z 1/allungamento, w tipo (0 luce, 1 punto, 2 ombra)
+uniform vec3  uCol[16];    // colore, gia' in spazio lineare
+uniform float uN;
+uniform vec3  uBg;
+uniform float uExp;
+uniform float uSub;        // 1 = modello sottrattivo (fondo chiaro)
+uniform float uWarp;       // deformazione del campo
+uniform float uOcc;        // forza delle tasche d'ombra
+uniform float uMode;
+uniform float uGeom;
+uniform float uLight;
+uniform float uVig;
+uniform float uGrain;
+uniform vec3  uIcon;
+uniform float uIconAmt;
+uniform vec2  uM;
+uniform float uSeed;
+uniform vec2  uEye;        // Tubi: posizione dell'occhio, in unita' mondo
+uniform vec4  uTube;       // Tubi: x passo, y raggio interno, z raggio esterno
+uniform vec2  uGrid;       // Tubi: colonne, righe (finita e centrata; con "riempi" esce dallo schermo)
+uniform vec4  uWave;       // x fase nel tempo (rad), y rad per tubo lungo l'onda
+uniform float uWaveX;      // rad per tubo di traverso (lo scarto di 13 gradi per colonna del video)
+uniform float uWaveAxis;   // 0 = l'onda sale (come nel video), 1 = corre lungo la griglia
+uniform float uWaveDepth;  // quanto sono scuri i ventri fra una banda e l'altra
+uniform float uWaveGain;   // riporta la luce media al livello delle macchie di prima
+
+float hash21(vec2 p){
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float hash11(float n){ return fract(sin(n * 127.1 + uSeed) * 43758.5453); }
+
+
+
+// ======================================================================
+// TUBI — griglia di cilindri cavi visti in bocca, con un raggio vero per pixel.
+// Z0 e' la distanza dell'occhio dal piano delle bocche. Con Z0 = 1 il campo
+// visivo verticale era di 77 gradi: un grandangolo, fianchi che convergono
+// come in un fisheye. Nel video la fila in alto si stringe verso il fondo solo
+// del ~15%: e' un obiettivo lungo. Z0 = 2.4 da' 37 gradi.
+// Il piano delle bocche sta a z = -1 ed e' fissato allo schermo: muovendo
+// l'occhio i bordi restano fermi e cambia solo quello che si vede dentro e
+// di fianco. Il raggio e' E + (D, -1)*s, quindi s e' direttamente la profondita'.
+// ======================================================================
+const float Z0 = 2.4;
+vec2 toPx(vec2 w){ return w * (uRes.y / 1.6) + uRes * 0.5; }
+
+// L'ANDAMENTO DEL VIDEO, misurato sui fotogrammi (colore medio di ogni bocca, 30 fps):
+// la luminosita' e' un'onda che corre sulla griglia: periodo 2,9 s, 68 gradi di fase
+// per tubo (lunghezza d'onda 5,3 tubi), 13 di traverso; una seconda componente piu'
+// lenta (0,23 Hz) rende irregolare il battito; fra una banda e l'altra i tubi vanno
+// quasi al nero. Il COLORE invece resta quello di partenza: le macchie della palette
+// che scivolano sulla griglia. L'onda decide solo quanta luce c'e'.
+float onda(vec2 w, float depth){
+  vec2 q = w / uTube.x;                        // posizione in tubi
+  float u = mix(q.y, q.x, uWaveAxis);          // lungo l'onda
+  float v = mix(q.x, -q.y, uWaveAxis);         // di traverso
+  // un ritardo appena accennato con la profondita': se e' grande, dentro un tubo
+  // si vedono tutte le fasi insieme e la banda si spalma (misurato)
+  float b1 = 0.5 + 0.5 * cos(uWave.x - uWave.y * u - uWaveX * v - depth * 0.25);
+  float b2 = 0.5 + 0.5 * cos(uWave.x * 0.667 - uWave.y * 0.8 * u + 1.7);
+  // la componente lenta modula quella principale invece di sommarsi: i ventri
+  // toccano il nero come nel video (luminosita' minima misurata: 0,00)
+  float B = b1 * (0.62 + 0.38 * b2);
+  return mix(1.0, pow(B, 1.35), uWaveDepth);
+}
+
+// il campo di luce: il colore si legge in sp (spostato con la profondita', cosi'
+// dentro i tubi si vedono anelli di tinte diverse), l'onda in spw (il punto colpito).
+// Le sorgenti 0 e 1 sono il mouse: la sua luce non segue l'onda.
+vec3 field(vec2 sp, vec2 spw, float depth){
+  float B = onda((spw - uRes * 0.5) * (1.6 / uRes.y), depth) * uWaveGain;
+  vec3 add = vec3(0.0), occ = vec3(0.0);
+  for (int i = 0; i < 16; i++){
+    float on = step(float(i), uN - 0.5);
+    vec4 b = uBlob[i];
+    vec4 s = uShape[i];
+    vec2 dd = sp - b.xy;
+    vec2 rr = vec2(dd.x * s.x + dd.y * s.y, -dd.x * s.y + dd.y * s.x);
+    vec2 d = vec2(rr.x, rr.y * s.z) / max(b.z, 1.0);
+    float q = dot(d, d);
+    float core = exp(-q * 2.1);
+    float halo = 1.0 / (1.0 + q * 0.70); halo *= halo;
+    float w = (core + halo * 0.26) * b.w * on;
+    float isPoint  = step(0.5, s.w) * step(s.w, 1.5);
+    float isShadow = step(1.5, s.w);
+    float mouse = 1.0 - step(1.5, float(i));
+    add += uCol[i] * w * (1.0 - isPoint) * (1.0 - isShadow) * mix(B, 1.0, mouse);
+    occ += (1.0 - uCol[i]) * w * isShadow;
+  }
+  return add * exp(-occ * uOcc);
+}
+
+vec3 tubi(vec2 p){
+  float S = uTube.x, R = uTube.y, Ro = uTube.z;
+  float px2w = 1.6 / uRes.y;
+  vec2 P0 = (p - uRes * 0.5) * px2w;          // punto sul piano delle bocche
+  vec2 E  = uEye;
+  vec2 D  = P0 - E;                           // spostamento in xy per unita' di s
+  vec3 V  = normalize(vec3(-D, Z0));          // verso l'occhio
+  vec2 g0 = -0.5 * uGrid * S;                 // angolo della griglia, centrata
+  vec2 cell = floor((P0 - g0) / S);
+  vec2 c  = g0 + (cell + 0.5) * S;
+  float r = length(P0 - c);
+  float aa = px2w * 1.2;
+  // il tubo esiste solo dentro la griglia
+  float here = step(0.0, cell.x) * step(0.0, cell.y)
+             * step(cell.x, uGrid.x - 1.0) * step(cell.y, uGrid.y - 1.0);
+
+  vec3 lightQ = field(toPx(P0), toPx(P0), 0.0);
+  vec3 col = vec3(0.0);
+
+  if (here > 0.5 && r < Ro) {
+    // dentro il tubo, che e' infinito: il raggio esce sempre dalla parete,
+    // tranne quello esattamente in asse, che va nel punto di fuga (nero)
+    vec2 oc = E - c;
+    float a = dot(D, D);
+    if (a > 1e-9) {
+      float b = dot(oc, D);
+      float cc = dot(oc, oc) - R * R;
+      float disc = b * b - a * cc;
+      float sHit = disc > 0.0 ? (-b + sqrt(disc)) / a : -1.0;
+      if (sHit >= 1.0) {
+        vec2 h = E + D * sHit;
+        vec2 n = -(h - c) / R;
+        float ndv = max(0.0, dot(vec3(n, 0.0), V));
+        float depth = (sHit - 1.0) * Z0;          // in unita' mondo
+        // colore preso piu' in la' con la profondita', onda nel punto colpito
+        vec3 lw = field(toPx(E + (h - E) * (1.0 + depth * 1.6)), toPx(h), depth);
+        // pareti chiare vicino alla bocca che si spengono andando in fondo:
+        // il fondo non c'e', c'e' solo il buio del punto di fuga
+        col  = lw * exp(-depth * 1.35) * (0.55 + 0.70 * ndv) * 1.15;
+        col += lw * 0.35 * exp(-depth * 22.0);
+      }
+    }
+  } else {
+    // nel varco: il primo fianco esterno che il raggio incontra
+    float best = 1e5; vec2 bc = c;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 cl = cell + vec2(float(i), float(j));
+        float esiste = step(0.0, cl.x) * step(0.0, cl.y)
+                     * step(cl.x, uGrid.x - 1.0) * step(cl.y, uGrid.y - 1.0);
+        vec2 c2 = g0 + (cl + 0.5) * S;
+        vec2 oc = E - c2;
+        float a = dot(D, D);
+        if (esiste > 0.5 && a > 1e-9) {
+          float b = dot(oc, D);
+          float cc = dot(oc, oc) - Ro * Ro;
+          float disc = b * b - a * cc;
+          if (disc > 0.0) {
+            float s = (-b - sqrt(disc)) / a;
+            if (s > 1.0 && s < best) { best = s; bc = c2; }
+          }
+        }
+      }
+    }
+    if (best < 1e4) {
+      vec2 h = E + D * best;
+      vec2 n = (h - bc) / Ro;
+      float ndv = max(0.0, dot(vec3(n, 0.0), V));
+      float depth = (best - 1.0) * Z0;
+      col = field(toPx(E + (h - E) * (1.0 + depth * 1.2)), toPx(h), depth) * exp(-depth * 1.8)
+            * (0.10 + 1.00 * ndv) * 1.45;
+    }
+  }
+
+  if (here > 0.5) {
+    // un filo d'ombra appena dentro la bocca, poi l'anello
+    float lip = smoothstep(R - 5.0 * aa, R - aa, r) * (1.0 - smoothstep(R - aa, R, r));
+    col *= 1.0 - 0.45 * lip;
+    float rim = smoothstep(R - aa, R, r) * (1.0 - smoothstep(Ro, Ro + aa, r));
+    col = mix(col, lightQ * (0.95 + 0.45 * uLight) + vec3(0.015), rim);
+  }
+
+  // la luce che trabocca nel nero fra un tubo e l'altro
+  // solo attorno alla griglia: fuori, come nel video, e' nero
+  vec2 fuori = max(abs(P0) - 0.5 * uGrid * S, 0.0) / S;
+  col += lightQ * 0.032 * exp(-length(fuori) * 2.5);
+  return col;
+}
+
+void main(){
+  vec2 p = gl_FragCoord.xy;
+
+  // tone mapping sulla luminanza: il colore regge, sbianca solo il neutro
+  vec3 lin = tubi(p) * uExp;
+  float Lm = max(max(lin.r, lin.g), lin.b);
+  vec3 col = lin / max(Lm, 1e-4) * (Lm / (1.0 + Lm));
+  col = pow(max(col, 0.0), vec3(1.0 / 2.2));
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.45);
+  float Y = dot(col, vec3(0.299, 0.587, 0.114));
+  col = max(mix(vec3(Y), col, 1.30), 0.0);          // il video e' molto saturo
+
+  // ------------------------------------------------------------------
+  // 5. Finitura.
+  // ------------------------------------------------------------------
+  vec2 q2 = (p / uRes - 0.5) * vec2(1.0, uRes.y / uRes.x) * 2.0;
+  col *= 1.0 - uVig * 0.85 * smoothstep(0.35, 1.45, length(q2));
+
+  float dI = length(vec2(p.x, uRes.y - p.y) + vec2(0.03, 0.05) * uRes.x);
+  col = mix(col, uIcon, (1.0 - smoothstep(0.02 * uRes.x, 0.42 * uRes.x, dI)) * uIconAmt);
+
+  // grana 8 volte al secondo (a frame sfarfalla) + dither fisso contro il banding
+  float g1 = hash21(p + floor(uTime * 8.0) * vec2(31.7, 19.3));
+  float g2 = hash21(p * 1.71 + 9.3);
+  col += (g1 - 0.5) * uGrain + (g2 - 0.5) * 0.0047;
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+</script>
+
+<script>
+(function () {
+  var TAU = Core.TAU, clamp = Core.clamp, lerp = Core.lerp;
+  var canvas = document.getElementById('c');
+
+  // --- palette: campo (con dentro le tasche scure) + punti di luce ------
+  // `sub` = modello sottrattivo (pigmento su fondo chiaro) invece che additivo.
+  // Nell'additivo il buio e' assenza di luce, quindi niente colori scuri qui:
+  // le tasche d'ombra si fanno lasciando spazio, non dipingendole.
+  var PALETTES = [
+    { name: 'Prisma', bg: '#0a0f1e', icon: '#05070e', sub: 0, exp: 1.55,
+      field: ['#ff4d16', '#1f6fe0', '#7a35d0', '#f0c23a', '#12b9cf', '#ff2a63',
+              '#2a4ad0', '#ff7a2f', '#00b3a4', '#c81e5a'],
+      dark:  ['#070a14', '#0d0618', '#0a1420'],
+      spark: ['#fff0e0', '#ffd0a0'] },
+    { name: 'Vetro', bg: '#0b0608', icon: '#060304', sub: 0, exp: 2.05,
+      field: ['#ff8a3d', '#ff3b2f', '#2b5cff', '#9b3cff', '#00c2b8', '#ffd9b0',
+              '#ff5a1f', '#3c1a8a', '#ff2d55', '#1e6bff'],
+      dark:  ['#0a0406', '#140812', '#060a14'],
+      spark: ['#fff6ea', '#ffe0bb'] },
+    { name: 'Nebbia', bg: '#f1efeb', icon: '#14181e', sub: 1, exp: 1.95,
+      field: ['#ff3b0f', '#c8e600', '#00a3ff', '#ff1f8f', '#00c48a', '#ffd400',
+              '#7bd3ff', '#ff6a00', '#a0e8ff', '#ffb0d8'],
+      dark:  ['#0e1a12', '#2b2118', '#101828'],
+      spark: ['#ffffff', '#fff2c0'] },
+    { name: 'Notte', bg: '#05060c', icon: '#020308', sub: 0, exp: 1.30,
+      field: ['#3b6dff', '#00d1c1', '#8a2be2', '#ff2d55', '#1e90ff', '#ff7a18',
+              '#5a2ea6', '#00ffa3', '#2a4ad0', '#ff4d6d'],
+      dark:  ['#02030a', '#06101e', '#0a0418'],
+      spark: ['#e8f4ff', '#ffffff'] },
+    // misurata dal video di riferimento (k-means sui fotogrammi), poi schiarita:
+    // quelli sono colori gia' resi, qui servono le sorgenti che li producono
+    { name: 'Pastello', bg: '#000000', icon: '#000000', sub: 0, exp: 2.40,
+      // 15 tinte, in ordine alternato caldo/freddo: due sorgenti vicine nel ciclo
+      // non hanno mai lo stesso colore, quindi sulla griglia se ne vedono molti insieme
+      // i colori misurati sul video (k-means), schiariti perche' qui sono sorgenti.
+      // Ordinati per tinta diventano la ruota dei colori dell'onda: la maggior parte
+      // delle voci sta fra blu, viola, magenta e rosa, pesca e menta sono di passaggio,
+      // esattamente come nel video
+      field: ['#ff9aa8', '#43d69a', '#8a78ff', '#ffb04a', '#2fd3e8', '#d24fc4',
+              '#ffe066', '#4f5cff', '#ff7d4f', '#7cf0b0', '#8a2cd0', '#ff4d6d',
+              '#3a8bff', '#d4a0ff', '#b0167a'],
+      dark:  ['#000000', '#05020a', '#020508'],
+      spark: ['#ffffff', '#ffe6f0'] }
+  ];
+  // tutto lo spettro, saturo: la palette con piu' colori
+  var SPETTRO = { name: 'Spettro', bg: '#000000', icon: '#000000', sub: 0, exp: 2.10,
+    field: ['#ff3b3b', '#00c8ff', '#ffd400', '#8a2cff', '#7cff4a', '#ff2dd4',
+            '#00e0a0', '#ff8a00', '#3a5bff', '#ff4d8a', '#b6ff3a', '#00a2ff'],
+    dark:  ['#000000', '#030208', '#020406'],
+    spark: ['#ffffff', '#fff4d6'] };
+  // restano solo le palette che hanno senso sui tubi
+  PALETTES = [PALETTES[4], SPETTRO, PALETTES[0], PALETTES[1], PALETTES[3]];
+
+  var P = {
+    modo: 3, palette: 0, scala: 100, velocita: 100,     // modo: resta solo l'impianto Tubi
+    colonne: 8, righe: 4, riempi: true, diametro: 80, parallasse: 60, direzione: 1,
+    esposizione: 100, luce: 55, vignetta: 55, grana: 35,
+    deformazione: 55, ombre: 60,
+    luceMouse: true, forza: 55, raggio: 30, calmaIcone: true,
+    qualita: 1, diagnostica: false
+  };
+
+  var NB = 16, NFIELD = 12, NSHADOW = 2, NSPARK = 2;   // 0,1 = mouse; poi campo; poi punti
+  var W = 2, H = 2, MIN = 2, SCALE = 1, T = 0;
+  var blobData = new Float32Array(NB * 4);
+  var colData  = new Float32Array(NB * 3);
+  var shapeData = new Float32Array(NB * 4);
+  var palData = new Float32Array(16 * 3);
+  var field = [], shadows = [], sparks = [], nField = NFIELD;
+
+  // --- utilita' colore ---------------------------------------------------
+  // tinta HSV in gradi, per ordinare la palette lungo la ruota dei colori
+  function tinta(hex) {
+    var c = srgb(hex), mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]), d = mx - mn;
+    if (d < 1e-6) return 0;
+    var h = mx === c[0] ? ((c[1] - c[2]) / d) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+    return (h * 60 + 360) % 360;
+  }
+
+  function srgb(hex) {
+    var h = hex.replace('#', '');
+    return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255];
+  }
+  function linear(hex) {
+    var c = srgb(hex);
+    return [Math.pow(c[0], 2.2), Math.pow(c[1], 2.2), Math.pow(c[2], 2.2)];
+  }
+
+  // --- WebGL -------------------------------------------------------------
+  var gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false })
+        || canvas.getContext('experimental-webgl', { alpha: false });
+  var U = {}, glOk = false, glLog = '';
+
+  function compile(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { glLog = gl.getShaderInfoLog(s); return null; }
+    return s;
+  }
+  function initGL() {
+    if (!gl) { glLog = 'WebGL non disponibile'; return false; }
+    var vs = compile(gl.VERTEX_SHADER, document.getElementById('vs').textContent);
+    var fs = compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent);
+    if (!vs || !fs) return false;
+    var pr = gl.createProgram();
+    gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { glLog = gl.getProgramInfoLog(pr); return false; }
+    gl.useProgram(pr);
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(pr, 'aPos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ['uRes', 'uTime', 'uBlob', 'uShape', 'uCol', 'uN', 'uBg', 'uExp', 'uSub', 'uWarp', 'uOcc',
+     'uMode', 'uGeom', 'uLight', 'uVig', 'uGrain', 'uIcon', 'uIconAmt', 'uM', 'uSeed', 'uEye', 'uTube', 'uGrid', 'uWave', 'uWaveX', 'uWaveAxis', 'uWaveDepth', 'uWaveGain']
+      .forEach(function (n) {
+        var arr = (n === 'uBlob' || n === 'uCol' || n === 'uShape' || n === 'uPal');
+        U[n] = gl.getUniformLocation(pr, arr ? n + '[0]' : n);
+      });
+    gl.uniform1f(U.uSeed, 3.77);
+    return true;
+  }
+
+  // --- le sorgenti -------------------------------------------------------
+  // Ognuna ha le sue quattro frequenze: nessun reticolo, nessun loop visibile.
+  function buildSources() {
+    var pal = PALETTES[P.palette];
+    pal.fieldLin = pal.field.map(linear);
+    field.length = 0; sparks.length = 0;
+    for (var i = 0; i < NFIELD; i++) {
+      field.push({
+        // sequenza a bassa discrepanza (R2): qualunque prefisso e' ben distribuito,
+        // quindi 8 sorgenti o 11 coprono lo schermo allo stesso modo
+        u: (0.5 + i * 0.7548776662 + (Core.hash01(i, 1) - 0.5) * 0.10) % 1,
+        v: (0.5 + i * 0.5698402910 + (Core.hash01(i, 2) - 0.5) * 0.10) % 1,
+        a1: Core.rndAt(i, 3, 0.10, 0.30), a2: Core.rndAt(i, 4, 0.04, 0.14),
+        b1: Core.rndAt(i, 5, 0.09, 0.26), b2: Core.rndAt(i, 6, 0.04, 0.12),
+        f1: Core.rndAt(i, 7, 0.031, 0.088), f2: Core.rndAt(i, 8, 0.13, 0.29),
+        f3: Core.rndAt(i, 9, 0.027, 0.079), f4: Core.rndAt(i, 10, 0.11, 0.26),
+        p1: Core.rndAt(i, 11, 0, TAU), p2: Core.rndAt(i, 12, 0, TAU),
+        p3: Core.rndAt(i, 13, 0, TAU), p4: Core.rndAt(i, 14, 0, TAU),
+        r: Core.rndAt(i, 15, 0.15, 0.38),
+        w: Core.rndAt(i, 16, 0.65, 1.45),
+        // orientamento e allungamento: sorgenti ellittiche, non cerchi
+        ang: Core.rndAt(i, 17, 0, Math.PI),
+        asp: Core.rndAt(i, 18, 0.42, 1.90),
+        rot: Core.rndAt(i, 19, -0.06, 0.06),
+        col: linear(pal.field[i % pal.field.length]),
+        ox: 0, oy: 0, ovx: 0, ovy: 0
+      });
+    }
+    // tasche d'ombra: non illuminano, mangiano la luce che le attraversa
+    shadows.length = 0;
+    for (var k = 0; k < NSHADOW; k++) {
+      shadows.push({
+        u: Core.hash01(k, 41), v: Core.hash01(k, 42),
+        f1: Core.rndAt(k, 43, 0.023, 0.067), f2: Core.rndAt(k, 44, 0.019, 0.059),
+        p1: Core.rndAt(k, 45, 0, TAU), p2: Core.rndAt(k, 46, 0, TAU),
+        a: Core.rndAt(k, 47, 0.12, 0.30), b: Core.rndAt(k, 48, 0.10, 0.26),
+        r: Core.rndAt(k, 49, 0.16, 0.36), w: Core.rndAt(k, 50, 0.60, 1.30),
+        ang: Core.rndAt(k, 51, 0, Math.PI), asp: Core.rndAt(k, 52, 0.45, 1.70),
+        rot: Core.rndAt(k, 53, -0.05, 0.05),
+        col: linear(pal.dark[k % pal.dark.length])
+      });
+    }
+    for (var j = 0; j < NSPARK; j++) {
+      sparks.push({
+        u: Core.hash01(j, 21), v: Core.hash01(j, 22),
+        f1: Core.rndAt(j, 23, 0.021, 0.061), f2: Core.rndAt(j, 24, 0.017, 0.053),
+        p1: Core.rndAt(j, 25, 0, TAU), p2: Core.rndAt(j, 26, 0, TAU),
+        a: Core.rndAt(j, 27, 0.10, 0.28), b: Core.rndAt(j, 28, 0.08, 0.24),
+        r: Core.rndAt(j, 29, 0.012, 0.030),
+        w: Core.rndAt(j, 30, 1.6, 3.2),
+        col: linear(pal.spark[j % pal.spark.length])
+      });
+    }
+    var q = quality.get().detail;
+    nField = Math.max(4, Math.round(NFIELD * q));
+  }
+
+  // --- luce del mouse: posizione in ritardo, con rimbalzo ----------------
+  var mlx = 0, mly = 0, mlvx = 0, mlvy = 0, mAcc = 0, hue = 0;
+  var eyeX = 0, eyeY = 0, eyeVX = 0, eyeVY = 0, eAcc = 0;   // l'occhio, in unita' mondo (y in su)
+  var attivo = 0, lastPX = -1, lastPY = -1, fermoDa = 99;     // quanto e' "vivo" il mouse
+
+  var pointer = Core.createPointer();
+  var quality = Core.createQuality('balanced', onQuality);
+  var diag = Core.createDiagnostics(document.getElementById('diag'), function () {
+    var q = quality.get();
+    return '  cap ' + q.fps + '  costo ' + quality.cost().toFixed(1) + 'ms' +
+      '\npreset ' + ['eco', 'bilanciata', 'dettaglio'][P.qualita] + ' tacca ' + q.step +
+      (quality.isLocked() ? ' (bloccato)' : '') +
+      '\nwebgl ' + (glOk ? 'ok' : 'FALLITO: ' + glLog) +
+      '\nsorgenti ' + (nField + shadows.length + NSPARK + 2) + '  tela ' + W + 'x' + H +
+      '\nmouse ' + (pointer.has() ? (pointer.x() | 0) + ',' + (pointer.y() | 0) +
+        ' molla ' + pointer.strength().toFixed(2) : 'mai mosso') +
+      '\nproprieta ricevute: ' + propCount;
+  });
+  var propCount = 0;
+
+  function onQuality(q) { loop.setFps(q.fps); resize(); buildSources(); }
+
+  function resize() {
+    var q = quality.get();
+    var s = Core.fitCanvas(canvas, q.dpr, q.maxPixels);
+    W = s.w; H = s.h; MIN = Math.min(W, H);
+    SCALE = W / Math.max(1, s.cssW);
+    if (gl) gl.viewport(0, 0, W, H);
+    loop.invalidate();
+  }
+
+  // --- aggiornamento -----------------------------------------------------
+  function update(dt) {
+    if (field.length < nField || shadows.length === 0) buildSources();   // primo frame: resize disegna prima del build
+    T += dt * (P.velocita / 100);
+    pointer.update(dt);
+
+    var pal = PALETTES[P.palette];
+    var radius = (P.raggio / 100) * W;
+    var force = (P.forza / 100) * MIN * 0.16;
+    var px = pointer.has() ? pointer.x() * SCALE : W * 0.5;
+    var py = pointer.has() ? pointer.y() * SCALE : H * 0.5;
+
+    // la luce del mouse insegue con ritardo e un piccolo sorpasso
+    var w = TAU / 0.55, k = w * w, c = 2 * 0.55 * w;
+    mAcc += dt;
+    var Hs = 1 / 120, n = 0;
+    while (mAcc >= Hs && n++ < 40) {
+      mlvx += (k * (px - mlx) - c * mlvx) * Hs; mlx += mlvx * Hs;
+      mlvy += (k * (py - mly) - c * mlvy) * Hs; mly += mlvy * Hs;
+      mAcc -= Hs;
+    }
+    hue += dt * 0.11;
+
+    var tubiOn = true;
+    // le sorgenti crescono con i tubi: il colore resta "uno per tubo" a ogni griglia
+    var scl = 0.85 * (passoTubi() / 0.444), idx = 0;
+
+    // Parallasse allineata al centro. A riposo l'occhio sta esattamente sull'asse
+    // della griglia: punto di fuga al centro, composizione simmetrica. Quando il
+    // mouse si muove l'occhio lo segue; quando si ferma, dopo un attimo torna al
+    // centro con una molla (periodo 1,4 s, zeta 0,75 -> un filo di rimbalzo).
+    // Senza il ritorno, il cursore lasciato in un angolo storcerebbe la
+    // prospettiva per ore.
+    if (pointer.has()) {
+      var qx = pointer.x(), qy = pointer.y();
+      if (qx !== lastPX || qy !== lastPY) { fermoDa = 0; lastPX = qx; lastPY = qy; }
+      else fermoDa += dt;
+    }
+    var vuole = fermoDa < 0.6 ? 1 : 0;
+    attivo += (vuole - attivo) * (1 - Math.exp(-dt * (vuole ? 5.0 : 1.1)));
+    var k2w = 1.6 / H, par = P.parallasse / 100;
+    var tx = (mlx - W * 0.5) * k2w * 0.55 * par * attivo;
+    var ty = -(mly - H * 0.5) * k2w * 0.55 * par * attivo;
+    var we = TAU / 1.4, ke = we * we, ce = 2 * 0.75 * we;
+    eAcc += dt;
+    var ne = 0;
+    while (eAcc >= 1 / 120 && ne++ < 40) {
+      eyeVX += (ke * (tx - eyeX) - ce * eyeVX) / 120; eyeX += eyeVX / 120;
+      eyeVY += (ke * (ty - eyeY) - ce * eyeVY) / 120; eyeY += eyeVY / 120;
+      eAcc -= 1 / 120;
+    }
+
+    // 0 — campo del mouse
+    var ms = P.luceMouse ? clamp(0.12 + Math.max(0, pointer.strength()) * 0.85, 0, 1.2) : 0;
+    var hc = hslLinear(hue % 1, 0.85, 0.56);
+    put(idx++, mlx, mly, 0.24 * MIN * scl, ms * 1.10, hc, 0, T * 0.05, 1.25);
+    // 1 — punto caldo del mouse
+    put(idx++, mlx, mly, 0.022 * MIN, ms * 1.5 * (P.luceMouse ? 1 : 0), pal.sparkLin || (pal.sparkLin = linear(pal.spark[0])), 1);
+
+    // campo
+    var ks = TAU / 1.1, kc = 2 * 0.5 * ks, steps = Math.min(40, Math.max(1, Math.round(dt * 120))), h2 = dt / steps;
+    // le macchie di colore che scivolano sulla griglia (il colore di partenza, voluto da Dre);
+    // quanta luce hanno in ogni istante lo decide l'onda del video, nello shader
+    var nf = Math.min(nField, tubiOn ? NFIELD : 8);
+    for (var i = 0; i < nf; i++) {
+      var f = field[i];
+      var bx = (f.u + f.a1 * Math.sin(f.f1 * T + f.p1) + f.a2 * Math.sin(f.f2 * T + f.p2)) * W;
+      var by = (f.v + f.b1 * Math.cos(f.f3 * T + f.p3) + f.b2 * Math.sin(f.f4 * T + f.p4)) * H;
+      var fx = 0, fy = 0;
+      if (pointer.has() && P.forza > 0) {
+        var inf = pointer.influence(bx / SCALE, by / SCALE, radius / SCALE);
+        if (inf > 0) {
+          var dx = bx - px, dy = by - py, d = Math.sqrt(dx * dx + dy * dy) + 1;
+          fx = (dx / d) * inf * force; fy = (dy / d) * inf * force;
+        }
+      }
+      for (var s = 0; s < steps; s++) {
+        f.ovx += ((ks * ks) * (fx - f.ox) - kc * f.ovx) * h2;
+        f.ovy += ((ks * ks) * (fy - f.oy) - kc * f.ovy) * h2;
+        f.ox += f.ovx * h2; f.oy += f.ovy * h2;
+      }
+      var fcol = f.col;
+      if (tubiOn) {           // il colore scivola da una tinta alla successiva
+        var nc = pal.field.length, ph = T * 0.045 + i * 1.37;
+        var i0 = Math.floor(ph) % nc, fr = ph - Math.floor(ph);
+        fr = fr * fr * (3 - 2 * fr);
+        var c0 = pal.fieldLin[i0], c1 = pal.fieldLin[(i0 + 1) % nc];
+        fcol = [c0[0] + (c1[0] - c0[0]) * fr, c0[1] + (c1[1] - c0[1]) * fr, c0[2] + (c1[2] - c0[2]) * fr];
+      }
+      put(idx++, bx + f.ox, by + f.oy, f.r * MIN * scl, f.w, fcol, 0, f.ang + f.rot * T, f.asp);
+    }
+
+    // tasche d'ombra
+    for (var k2 = 0; k2 < 0; k2++) {   // niente tasche d'ombra: i ventri scuri li fa l'onda
+      var o = shadows[k2];
+      put(idx++,
+        (o.u + o.a * Math.sin(o.f1 * T + o.p1)) * W,
+        (o.v + o.b * Math.cos(o.f2 * T + o.p2)) * H,
+        o.r * MIN * scl, o.w, o.col, 2, o.ang + o.rot * T, o.asp);
+    }
+
+    // punti di luce (non nei Tubi: li' la luce netta la fanno i bordi delle bocche)
+    for (var j = 0; j < (tubiOn ? 0 : NSPARK); j++) {
+      var sp = sparks[j];
+      put(idx++,
+        (sp.u + sp.a * Math.sin(sp.f1 * T + sp.p1)) * W,
+        (sp.v + sp.b * Math.cos(sp.f2 * T + sp.p2)) * H,
+        sp.r * MIN, sp.w, sp.col, 1);
+    }
+    return { pal: pal, n: idx };
+  }
+
+  // passo della griglia in unita' mondo: colonne x righe devono stare tutte nello
+  // schermo, con un filo di nero attorno (il piano delle bocche e' alto 1,6)
+  // La composizione nasce per uno schermo 16:9 e resta quella: si ricava la
+  // cornice 16:9 piu' grande che sta nello schermo, e la griglia si impagina li'
+  // dentro. Su un monitor 16:9 la cornice e' lo schermo; su 21:9 o 16:10, o nel
+  // pannello di un'app, la griglia resta identica e cresce solo il nero attorno.
+  // Margine 0,55 passi su tutti e quattro i lati: con 8 x 4 entra esatta in 16:9.
+  var ASPETTO = 16 / 9, MARGINE = 0.55;
+  function passoTubi() {
+    var fw = Math.min(W, H * ASPETTO), fh = fw / ASPETTO;   // cornice, in px
+    var k = 1.6 / Math.max(1, H);                            // px -> mondo
+    return Math.min(fw * k / (P.colonne + 2 * MARGINE), fh * k / (P.righe + 2 * MARGINE));
+  }
+
+  function put(i, x, y, r, w, col, kind, ang, asp) {
+    // il framebuffer ha y verso l'alto, qui si lavora con y verso il basso
+    blobData[i * 4] = x; blobData[i * 4 + 1] = H - y;
+    blobData[i * 4 + 2] = r; blobData[i * 4 + 3] = w;
+    colData[i * 3] = col[0]; colData[i * 3 + 1] = col[1]; colData[i * 3 + 2] = col[2];
+    ang = ang || 0; asp = asp || 1;
+    shapeData[i * 4] = Math.cos(ang); shapeData[i * 4 + 1] = Math.sin(ang);
+    shapeData[i * 4 + 2] = 1 / asp;   shapeData[i * 4 + 3] = kind;
+  }
+
+  function hslLinear(h, s, l) {
+    function f(n) {
+      var a = s * Math.min(l, 1 - l);
+      var kk = (n + h * 12) % 12;
+      return l - a * Math.max(-1, Math.min(Math.min(kk - 3, 9 - kk), 1));
+    }
+    return [Math.pow(f(0), 2.2), Math.pow(f(8), 2.2), Math.pow(f(4), 2.2)];
+  }
+
+  // --- disegno -----------------------------------------------------------
+  function render(st) {
+    if (!glOk) return;
+    var pal = st.pal;
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform1f(U.uTime, T);
+    gl.uniform4fv(U.uBlob, blobData);
+    gl.uniform3fv(U.uCol, colData);
+    gl.uniform4fv(U.uShape, shapeData);
+    gl.uniform1f(U.uN, st.n);
+    var bg = linear(pal.bg);
+    var amb = pal.sub ? 1 : 0.14;      // nell'additivo il fondo e' solo un velo
+    gl.uniform3f(U.uBg, bg[0] * amb, bg[1] * amb, bg[2] * amb);
+    gl.uniform1f(U.uExp, pal.exp * (P.esposizione / 100));
+    gl.uniform1f(U.uSub, pal.sub);
+    gl.uniform1f(U.uWarp, (P.deformazione / 100) * 0.16);
+    gl.uniform1f(U.uOcc, (P.ombre / 100) * 2.6 * (P.modo === 3 ? 1.7 : 1));
+    gl.uniform1f(U.uMode, P.modo);
+    // Tubi: passo della griglia, raggi interno ed esterno, lunghezza, tutto in unita' mondo
+    // a 100 stanno circa tre file e mezza di tubi in altezza
+    var passo = passoTubi();
+    // lunghezza = frazione della distanza dell'occhio (Z0 = 2.4 nello shader): a 45 fa 0,30 come nel video
+    // diametro in % del passo; la parete e' il 6% del raggio
+    var ro = passo * 0.5 * (P.diametro / 100);
+    gl.uniform4f(U.uTube, passo, ro * 0.94, ro, 0);
+    // colonne e righe decidono il passo (quanti tubi entrano nella cornice 16:9);
+    // con "riempi" la stessa griglia, stesso passo e stessi allineamenti, continua
+    // oltre i bordi dello schermo: si aggiungono file uguali da ogni lato (la parita'
+    // non cambia, quindi i tubi di partenza restano esattamente dove erano)
+    var gc = P.colonne, gr = P.righe;
+    if (P.riempi) {
+      var S0 = passoTubi(), hw = 0.8 * W / Math.max(1, H), hh = 0.8;
+      gc += 2 * (Math.max(0, Math.ceil((hw - gc * S0 / 2) / S0)) + 1);
+      gr += 2 * (Math.max(0, Math.ceil((hh - gr * S0 / 2) / S0)) + 1);
+    }
+    gl.uniform2f(U.uGrid, gc, gr);
+    // i numeri del video: 2,9 s di periodo, 68 gradi di fase per tubo, 13 di traverso
+    var lung = P.scala / 100;                              // lunghezza d'onda
+    gl.uniform4f(U.uWave, T * (2 * Math.PI / 2.9), (68 * Math.PI / 180) / lung, 0, 0);
+    gl.uniform1f(U.uWaveGain, 4.5);
+    gl.uniform1f(U.uWaveX, (13 * Math.PI / 180) / lung);
+    gl.uniform1f(U.uWaveAxis, P.direzione);
+    // a 60 (default) i ventri toccano il nero, come nel video: anche un 9% residuo,
+    // dopo la gamma dello schermo, si vedeva come un grigio al 35%
+    gl.uniform1f(U.uWaveDepth, Math.min(1, P.ombre / 60));
+    gl.uniform2f(U.uEye, eyeX, eyeY);
+    gl.uniform1f(U.uGeom, P.geometria / 100);
+    gl.uniform1f(U.uLight, P.luce / 100);
+    gl.uniform1f(U.uVig, P.vignetta / 100);
+    gl.uniform1f(U.uGrain, (P.grana / 100) * 0.075);
+    var ic = srgb(pal.icon);
+    gl.uniform3f(U.uIcon, ic[0], ic[1], ic[2]);
+    gl.uniform1f(U.uIconAmt, P.calmaIcone ? 0.80 : 0.0);
+    gl.uniform2f(U.uM, pointer.has() ? pointer.x() * SCALE : W * 0.5,
+                       pointer.has() ? H - pointer.y() * SCALE : H * 0.5);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  var loop = Core.createFrameLoop(function (dt, now) {
+    var t0 = performance.now();
+    var st = update(dt);
+    render(st);
+    quality.sample(performance.now() - t0);
+    diag.frame(now);
+  });
+
+  // --- proprieta' --------------------------------------------------------
+  var qualitaSeen = false;
+  function applyProp(name, val) {
+    propCount++;
+    switch (name) {
+      case 'palette':    P.palette = val | 0; buildSources();
+                         document.body.style.background = PALETTES[P.palette].bg; break;
+      case 'scala':      P.scala = val; break;
+      case 'velocita':   P.velocita = val; break;
+      case 'esposizione': P.esposizione = val; break;
+      case 'ombre':      P.ombre = val; break;
+      case 'colonne':    P.colonne = Math.max(1, Math.round(val)); break;
+      case 'righe':      P.righe = Math.max(1, Math.round(val)); break;
+      case 'diametro':   P.diametro = val; break;
+      case 'direzione':  P.direzione = val | 0; break;
+      case 'riempi':     P.riempi = !!val; break;
+      case 'parallasse': P.parallasse = val; break;
+      case 'luce':       P.luce = val; break;
+      case 'vignetta':   P.vignetta = val; break;
+      case 'grana':      P.grana = val; break;
+      case 'luceMouse':  P.luceMouse = !!val; break;
+      case 'forza':      P.forza = val; break;
+      case 'raggio':     P.raggio = val; break;
+      case 'calmaIcone': P.calmaIcone = !!val; break;
+      // Lively rigioca tutto al caricamento: la prima consegna non e' un tocco
+      case 'qualita':    P.qualita = val | 0;
+                         quality.setLevel(['eco', 'balanced', 'detail'][P.qualita], qualitaSeen);
+                         qualitaSeen = true; break;
+      case 'diagnostica': P.diagnostica = !!val; diag.set(val); break;
+    }
+    loop.invalidate();
+  }
+
+  function connect() {
+    LB.onProp = applyProp;
+    LB.onPlayback = function (p) { loop.setPaused(p); };
+    for (var k in LB.props) applyProp(k, LB.props[k]);
+    LB.props = {};
+    if (LB.playback !== null) loop.setPaused(LB.playback);
+  }
+
+  window.addEventListener('resize', function () { resize(); });
+
+  document.body.style.background = PALETTES[P.palette].bg;
+  glOk = initGL();
+  if (!glOk) {
+    LB.errors.push('WebGL: ' + glLog);
+    var e = document.getElementById('err');
+    e.style.display = 'block'; e.textContent = 'WebGL non parte: ' + glLog;
+  }
+  quality.setLevel('balanced', false);
+  resize();
+  buildSources();
+  mlx = W * 0.5; mly = H * 0.5;
+  connect();
+  loop.start();
+
+  window.__luce = { P: P, loop: loop, tempo: function () { return T; }, occhio: function () { return [eyeX, eyeY]; }, glOk: function () { return glOk; }, log: function () { return glLog; },
+    blobs: function () { return Array.from(blobData); }, cols: function () { return Array.from(colData); },
+    locs: function () { var o = {}; for (var k in U) o[k] = U[k] === null ? null : 'ok'; return o; } };
+})();
+</script>
+</body>
+</html>

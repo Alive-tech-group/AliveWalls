@@ -1,0 +1,197 @@
+{
+  "lblTubi": {
+    "type": "label",
+    "value": "Tubes"
+  },
+  "colonne": {
+    "type": "slider",
+    "value": 8,
+    "min": 2,
+    "max": 14,
+    "step": 1,
+    "text": "Columns (sets tube size)",
+    "help": "How many tubes fit across the 16:9 frame: this sets the size of the tubes and the spacing between them. At 8 columns and 4 rows the grid fits a 16:9 screen exactly. With 'Fill the whole screen' on, the same grid carries on past the edges."
+  },
+  "righe": {
+    "type": "slider",
+    "value": 4,
+    "min": 1,
+    "max": 9,
+    "step": 1,
+    "text": "Rows (sets tube size)",
+    "help": "How many tubes fit down the 16:9 frame. Together with Columns it sets the tube size; the smaller of the two wins."
+  },
+  "riempi": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Fill the whole screen",
+    "help": "Keeps the same tube size and spacing, but adds more tubes all around so the grid runs off every edge of the screen, still aligned. Turn it off for a single framed grid on a black background."
+  },
+  "diametro": {
+    "type": "slider",
+    "value": 80,
+    "min": 30,
+    "max": 96,
+    "step": 1,
+    "text": "Tube diameter (% of spacing)",
+    "help": "How wide each tube is compared to the distance between centres. Lower = wider black gaps and more visible sides."
+  },
+  "parallasse": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor parallax",
+    "help": "How much the mouse moves the eye. At rest the perspective is always centred: when the mouse stops, the eye drifts back to the centre on its own. At 0 it stays fixed in the centre."
+  },
+  "direzione": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Upward",
+      "Along the grid"
+    ],
+    "text": "Wave direction",
+    "help": "In the reference video the bands of light rise along 8 rows. Here the same grid is turned sideways, so 'Along the grid' is the video rotated: the wave runs across the 8 columns. 'Upward' makes it climb the 4 rows."
+  },
+  "lblLuce": {
+    "type": "label",
+    "value": "Light"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Pastel",
+      "Spectrum",
+      "Prism",
+      "Glass",
+      "Night"
+    ],
+    "text": "Palette",
+    "help": "Pastel is the original palette, built from the colours of the reference video. Spectrum is the whole rainbow."
+  },
+  "velocita": {
+    "type": "slider",
+    "value": 100,
+    "min": 10,
+    "max": 200,
+    "step": 1,
+    "text": "Light speed",
+    "help": "At 100 it matches the reference video: one band every 2.9 seconds, with the colour patches drifting slowly across the grid."
+  },
+  "scala": {
+    "type": "slider",
+    "value": 100,
+    "min": 40,
+    "max": 180,
+    "step": 1,
+    "text": "Wavelength",
+    "help": "At 100 it matches the reference video: one band of light every 5.3 tubes. Higher = wider bands."
+  },
+  "esposizione": {
+    "type": "slider",
+    "value": 100,
+    "min": 40,
+    "max": 180,
+    "step": 1,
+    "text": "Exposure",
+    "help": "Brightens or darkens the whole scene. Colours stay saturated: they only wash out to white where light sources really add up to neutral."
+  },
+  "ombre": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Darkness between bands",
+    "help": "How far the tubes fade between one band of light and the next. In the video they go almost black."
+  },
+  "luce": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Rim light",
+    "help": "How brightly the ring around each tube mouth lights up, and the highlight under the cursor."
+  },
+  "lblFinitura": {
+    "type": "label",
+    "value": "Finish"
+  },
+  "vignetta": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Vignette",
+    "help": "Darkening at the edges. It's what makes the light feel contained rather than printed."
+  },
+  "grana": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Grain",
+    "help": "Fine noise, refreshed 8 times per second. A minimum always stays on as dither: without it, gradients this wide show banding."
+  },
+  "calmaIcone": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Keep the icon corner dark",
+    "help": "Dims the light in the top-left corner, where Windows puts desktop icons. Keep it on, especially with bright palettes."
+  },
+  "lblInterazione": {
+    "type": "label",
+    "value": "Interaction"
+  },
+  "luceMouse": {
+    "type": "checkbox",
+    "value": true,
+    "text": "The cursor is a light source",
+    "help": "A light that slowly changes colour and follows the cursor with a slight delay and a small bounce."
+  },
+  "forza": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Push on light sources",
+    "help": "How much the cursor pushes aside the patches of light around it. At 0 only the slow drift remains."
+  },
+  "raggio": {
+    "type": "slider",
+    "value": 30,
+    "min": 10,
+    "max": 60,
+    "step": 1,
+    "text": "Influence radius (% of width)",
+    "help": "How much of the screen feels the cursor."
+  },
+  "lblSistema": {
+    "type": "label",
+    "value": "System"
+  },
+  "qualita": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Eco",
+      "Balanced",
+      "Detail"
+    ],
+    "text": "Quality",
+    "help": "Sets frame rate, render resolution and number of light sources. Changing it permanently disables automatic downgrading: your choice wins."
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Diagnostics panel",
+    "help": "Shows frame rate, frame cost, WebGL status (with any shader error), mouse and received properties in the bottom-right corner. Turn it on the first time you run it on Windows."
+  }
+}

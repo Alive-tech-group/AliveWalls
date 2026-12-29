@@ -1,0 +1,168 @@
+{
+  "labelTime": {
+    "type": "label",
+    "value": "Time of day"
+  },
+  "timeMode": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Follow the clock",
+      "Manual",
+      "Slow cycle (3 min)"
+    ],
+    "text": "Mode",
+    "help": "Follow the clock: day, sunset and night track your local time. Manual: use the slider below. Slow cycle: loops day to night and back."
+  },
+  "timeOfDay": {
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Day / sunset / night",
+    "help": "Only in Manual mode. 0 = day, 50 = sunset, 100 = night."
+  },
+  "labelBoat": {
+    "type": "label",
+    "value": "Boat"
+  },
+  "sinkMode": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Follows the laptop battery",
+      "Sinks further as night falls",
+      "Slow loop (4 min)",
+      "Stay as it is"
+    ],
+    "text": "Sinking",
+    "help": "Battery: afloat at 100%, only the masthead left near 0%, it rises again while charging. On a PC without a battery it sinks further at night instead."
+  },
+  "sinkDepth": {
+    "type": "slider",
+    "value": 30,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "How much further it sinks",
+    "help": "For the night and loop modes. At 100 the bow goes almost completely under."
+  },
+  "lantern": {
+    "type": "slider",
+    "value": 80,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Bow lantern",
+    "help": "Lights up at dusk and at night, and goes out once it is under water."
+  },
+  "birds": {
+    "type": "slider",
+    "value": 5,
+    "min": 0,
+    "max": 8,
+    "step": 1,
+    "text": "Birds on the forestay",
+    "help": "How many birds perch on the front wire at most. Now and then one flies off and others arrive."
+  },
+  "birdsShy": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Birds fly off when the cursor gets close"
+  },
+  "labelWater": {
+    "type": "label",
+    "value": "Water"
+  },
+  "rings": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Rings around the boat"
+  },
+  "streaks": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Surface streaks"
+  },
+  "glints": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Sun and moon glints"
+  },
+  "speed": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Speed"
+  },
+  "labelMouse": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "mouseRipples": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Ripples follow the cursor",
+    "help": "Requires Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "ripples": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Ripple strength",
+    "help": "Also how much the boat rocks when a ripple reaches it."
+  },
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "ditherSize": {
+    "type": "slider",
+    "value": 2,
+    "min": 1,
+    "max": 6,
+    "step": 1,
+    "text": "Dither size (px)",
+    "help": "Bigger = chunkier pixels and lighter on the GPU."
+  },
+  "contrast": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Contrast"
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Darken behind desktop icons",
+    "help": "Keeps the top-left corner calm so icon labels stay readable."
+  },
+  "labelDebug": {
+    "type": "label",
+    "value": "Troubleshooting"
+  },
+  "showDiag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics"
+  }
+}

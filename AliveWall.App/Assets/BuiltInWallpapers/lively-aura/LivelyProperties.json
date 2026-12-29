@@ -1,0 +1,141 @@
+{
+  "labelColour": {
+    "type": "label",
+    "value": "Colour"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Aura Pastel",
+      "Opal",
+      "Sunset",
+      "Ocean",
+      "Matcha",
+      "Midnight Aura",
+      "From album cover"
+    ],
+    "text": "Palette",
+    "help": "From album cover takes the colours of the song that is playing. With no song it falls back to Aura Pastel."
+  },
+  "orbs": {
+    "type": "slider",
+    "value": 6,
+    "min": 2,
+    "max": 8,
+    "step": 1,
+    "text": "Colour orbs"
+  },
+  "softness": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Softness",
+    "help": "How much the colours blur and melt into each other."
+  },
+  "gel": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Gel depth",
+    "help": "Soft light and shadow that make the colours look like a glossy gel."
+  },
+  "iridescence": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Iridescence",
+    "help": "A pearly rainbow sheen on the slopes of the gel."
+  },
+  "speed": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Drift speed"
+  },
+  "grain": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Film grain",
+    "help": "Fine grain that keeps the gradients smooth, with no banding."
+  },
+  "labelInput": {
+    "type": "label",
+    "value": "Cursor and music"
+  },
+  "smear": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Finger paint",
+    "help": "How much your cursor drags and smears the colours. The trails melt back in a few seconds."
+  },
+  "magnet": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Attract",
+      "Repel"
+    ],
+    "text": "Magnet",
+    "help": "Whether the colour orbs drift toward your cursor or slide away from it."
+  },
+  "magnetStrength": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Magnet strength"
+  },
+  "cursorFollow": {
+    "type": "slider",
+    "value": 65,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor colour",
+    "help": "Strength of the colour that follows your cursor. 0 turns it off."
+  },
+  "reactivity": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How much each colour breathes with its part of the music."
+  },
+  "labelDisplay": {
+    "type": "label",
+    "value": "Display"
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon corner shade",
+    "help": "Darkens the top-left corner so desktop icons stay readable."
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows audio, song, fps and error information on the wallpaper."
+  }
+}

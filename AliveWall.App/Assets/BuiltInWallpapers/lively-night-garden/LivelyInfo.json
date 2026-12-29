@@ -1,0 +1,28 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Night Garden",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A 3D gothic night garden under a pale moon: real 3D butterflies and moths flap, glide and settle on black roses and lilies, the scene shifts in depth with your cursor, and pale wisps flash with your music.",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "gothic",
+                 "night",
+                 "moon",
+                 "moths",
+                 "garden",
+                 "3d",
+                 "parallax",
+                 "interactive",
+                 "audio",
+                 "dark"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-night-garden",
+    "Author":  "Lively Open Source"
+}

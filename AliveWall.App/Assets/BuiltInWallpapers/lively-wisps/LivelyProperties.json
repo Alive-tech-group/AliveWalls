@@ -1,0 +1,99 @@
+{
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Moonlight",
+      "Ember",
+      "Amethyst",
+      "Aurora"
+    ],
+    "text": "Colours",
+    "help": "Colours of the wisps and their trails."
+  },
+  "count": {
+    "type": "slider",
+    "value": 40,
+    "min": 6,
+    "max": 120,
+    "step": 2,
+    "text": "Number of wisps",
+    "help": "How many glowing wisps follow your cursor."
+  },
+  "glow": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glow",
+    "help": "Size of the soft halo around each wisp."
+  },
+  "trails": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Trails",
+    "help": "Length of the thin glowing trail each wisp leaves behind."
+  },
+  "haze": {
+    "type": "slider",
+    "value": 30,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Ambient light",
+    "help": "A faint glow the wisps cast around them and a hint of reflection below. 0 keeps the background pure black."
+  },
+  "labelInteraction": {
+    "type": "label",
+    "value": "Interaction"
+  },
+  "pull": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Follow strength",
+    "help": "How closely the wisps trail your cursor. Lower values make a slower, longer procession. Clicking always scatters them."
+  },
+  "labelMusic": {
+    "type": "label",
+    "value": "Music"
+  },
+  "react": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How much the high notes make the wisps flicker."
+  },
+  "beat": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat pulse",
+    "help": "Strength of the glow that runs along the procession on each beat."
+  },
+  "labelPerf": {
+    "type": "label",
+    "value": "Diagnostics"
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows what the wallpaper receives from Lively (audio, errors, speed)."
+  }
+}

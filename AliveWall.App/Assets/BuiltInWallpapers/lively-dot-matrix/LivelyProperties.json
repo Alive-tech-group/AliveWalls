@@ -1,0 +1,108 @@
+{
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "pattern": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Dots",
+      "Lines",
+      "Crosses"
+    ],
+    "text": "Pattern",
+    "help": "The mark printed at every point of the grid."
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Mono Black",
+      "Mono White",
+      "Ink Blue",
+      "Amber"
+    ],
+    "text": "Palette"
+  },
+  "density": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Grid density",
+    "help": "More points give finer moire patterns but cost more."
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon corner shade",
+    "help": "Darkens the top-left corner so desktop icons stay readable."
+  },
+  "labelMotion": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "wave": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Wave height"
+  },
+  "speed": {
+    "type": "slider",
+    "value": 30,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Speed",
+    "help": "How fast the waves roll."
+  },
+  "cursor": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor strength",
+    "help": "How strongly the grid waves around the cursor, and how deep the dent is while you hold the mouse button."
+  },
+  "labelMusic": {
+    "type": "label",
+    "value": "Music"
+  },
+  "reactivity": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How tall the spectrum terrain grows with the music."
+  },
+  "beat": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat ripple",
+    "help": "Size of the ripple sent out on every beat."
+  },
+  "labelOther": {
+    "type": "label",
+    "value": "Troubleshooting"
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Prints audio, frame rate and errors on the wallpaper."
+  }
+}

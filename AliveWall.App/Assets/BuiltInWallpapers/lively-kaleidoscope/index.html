@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaleidoscope</title>
+<script>
+// Registered before anything else: an error that kills the rest stays visible.
+window.__errors = [];
+window.addEventListener('error', function (e) {
+  var m = (e && e.message) ? e.message : String(e);
+  window.__errors.push(m);
+  var bar = document.getElementById('errbar');
+  if (bar) { bar.textContent = 'ERROR: ' + m; bar.style.display = 'block'; }
+});
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden; cursor: default; }
+  canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #diag { position: fixed; top: 12px; right: 12px; z-index: 5; display: none; pointer-events: none;
+          font: 12px/1.45 Consolas, "Courier New", monospace; color: #cfe; white-space: pre;
+          background: rgba(5,8,12,.78); border: 1px solid rgba(160,220,255,.25); padding: 8px 10px; border-radius: 6px; }
+  #errbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: none; pointer-events: none;
+            background: #b3122a; color: #fff; font: 13px/1.4 Consolas, monospace; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2  uRes;      // drawing buffer size
+uniform vec2  uCenter;   // kaleidoscope center, buffer pixels (GL origin bottom-left)
+uniform float uT;        // animation phase (seconds * speed)
+uniform float uRot;      // accumulated rotation
+uniform float uWipe;     // wipe radius (normalized); >= 100 means "only B"
+uniform float uEdge;     // soft width of the wipe front
+uniform float uZoom, uSat, uBright, uIcon, uVign, uDetail;
+uniform vec4 uA0, uA1, uA2, uA3, uA4, uA5;
+uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5;
+
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5;
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);           // pure rotation between octaves
+  for (int i = 0; i < 4; i++){ v += a*vnoise(p); p = r*p*2.03; a *= 0.5; }
+  return v;
+}
+
+// s0: segments, kx, ky, scale   s1: warp, rotDir, swirl, glow
+// s2: deep colour + drift   s3: mid colour + frequency   s4: hot colour   s5: accent
+vec3 pattern(vec2 p, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, vec4 s5){
+  float r = length(p);
+  float seg = 6.2831853 / s0.x;
+  float a = atan(p.y, p.x) + uRot*s1.y + s1.z*r;
+  a = mod(a, seg);
+  a = abs(a - 0.5*seg);                          // mirror inside every wedge
+  vec2 q = vec2(cos(a), sin(a)) * r;
+  q *= s0.w * uZoom;
+  // slow organic flow inside the wedge
+  q += s1.x * (vec2(fbm(q*1.6 + vec2(0.0, uT*0.045)), fbm(q*1.6 + vec2(5.2, 1.3) - uT*0.038)) - 0.5);
+  q += vec2(0.18*sin(uT*0.071), 0.14*cos(uT*0.053));
+
+  // Kaliset fold: the crystal structure
+  vec2 k = s0.yz + vec2(0.035*sin(uT*0.113), 0.03*cos(uT*0.0871));
+  vec2 z = q;
+  float acc = 0.0, trap = 10.0, trap2 = 10.0;
+  for (int i = 0; i < 7; i++){
+    z = abs(z) / max(dot(z, z), 0.02) - k;
+    float l = length(z);
+    acc += exp(-l*1.7);
+    trap = min(trap, abs(l - 0.9));
+    trap2 = min(trap2, abs(z.x*z.y));
+  }
+  // colour: 4-stop gradient (deep, mid, hot) walked by the fold density, accent on glints
+  float an = clamp((acc - 1.6) / 1.0, 0.0, 1.0);   // acc lives in ~1.6..2.6
+  float v = an*s3.w + 0.12*fbm(q*0.8);
+  float w = 0.5 + 0.5*sin(6.2831853*(v + uT*s2.w));
+  vec3 base = w < 0.5 ? mix(s2.xyz, s3.xyz, w*2.0) : mix(s3.xyz, s4.xyz, w*2.0 - 1.0);
+  float body = smoothstep(0.02, 0.95, an);
+  float lines = exp(-trap*mix(16.0, 7.0, uDetail));
+  float glints = exp(-trap2*mix(26.0, 10.0, uDetail));
+  vec3 col = base * (0.06 + 1.05*body*body);
+  col += s1.w * (lines*0.34*mix(base, s4.xyz, 0.5)*(0.2 + body) + glints*0.20*s5.xyz*(0.3 + body));
+  return max(col, 0.0);
+}
+
+void main(){
+  float m = min(uRes.x, uRes.y);
+  vec2 p = (gl_FragCoord.xy - uCenter) / m;
+  float r = length(p);
+
+  vec3 col;
+  if (uWipe >= 100.0) {
+    col = pattern(p, uB0, uB1, uB2, uB3, uB4, uB5);
+  } else {
+    vec3 ca = pattern(p, uA0, uA1, uA2, uA3, uA4, uA5);
+    vec3 cb = pattern(p, uB0, uB1, uB2, uB3, uB4, uB5);
+    // petals on the front so the new pattern blooms instead of sliding in
+    float petal = 0.06 * sin(atan(p.y, p.x)*uB0.x + uRot*3.0);
+    float d = r + petal - uWipe;
+    float t = 1.0 - smoothstep(-uEdge, 0.0, d);
+    col = mix(ca, cb, t);
+    float ring = exp(-abs(d + uEdge*0.35)*18.0) * (1.0 - smoothstep(0.0, 0.25, -uWipe + 0.05));
+    col += ring * 0.12 * (cb + 0.1);
+  }
+
+  // saturation / brightness
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(lum), col, uSat) * uBright;
+
+  // desktop icons: keep the top-left calm and dark
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 ic = vec2(uv.x * uRes.x / m, (1.0 - uv.y) * uRes.y / m);
+  float iconMask = 1.0 - smoothstep(0.15, 0.85, length(ic * vec2(0.85, 0.75)));
+  col *= 1.0 - uIcon * 0.92 * iconMask;
+
+  // vignette
+  vec2 vv = uv - 0.5;
+  col *= 1.0 - uVign * smoothstep(0.25, 0.85, length(vv * vec2(1.0, 1.15)));
+
+  col = col / (1.0 + col*0.35);                           // soft shoulder
+  col += (hash(gl_FragCoord.xy + fract(uT)) - 0.5) / 255.0; // dither against banding
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- deterministic random (seedable for tests / gif) ----------
+  var seed = (Date.now() ^ 0x9e3779b9) >>> 0;
+  function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+  function rr(a, b) { return a + (b - a) * rnd(); }
+  function pick(arr) { return arr[Math.floor(rnd() * arr.length)]; }
+
+  // ---------- settings (keys = LivelyProperties.json keys) ----------
+  var P = {
+    seguiCursore: false,     // follow the cursor
+    inseguimento: 45,        // follow speed 1..100
+    cambioClick: true,       // clicks change the pattern
+    cambioIstantaneo: false, // instant change on click
+    durata: 16,              // transition length, tenths of a second
+    cambioAuto: 0,           // auto change every N s (0 = off)
+    spicchi: 0,              // 0 = random
+    palette: 0,              // 0 = random
+    velocita: 40,            // animation speed
+    zoom: 50,
+    dettaglio: 50,
+    luce: 55,                // glow of the crystal lines
+    saturazione: 85,
+    luminosita: 80,
+    zonaIcone: 60,
+    vignetta: 45,
+    qualita: 0,              // 0 auto, 1 high, 2 medium, 3 low
+    diagnostica: false
+  };
+  var SEGMENTS = [0, 4, 5, 6, 7, 8, 9, 10, 12, 16];
+
+  // Cosine palettes a + b*cos(2pi(c*t + d)); kept dark on purpose.
+  // 4-stop palettes: deep (almost black), mid, hot, accent for the glints.
+  var PALETTES = [
+    null, // random
+    { name: 'Aurora', c: [[0.005, 0.02, 0.04], [0.02, 0.30, 0.36], [0.40, 0.90, 0.70], [0.75, 0.55, 1.00]] },
+    { name: 'Ember',  c: [[0.02, 0.004, 0.0], [0.42, 0.07, 0.02], [0.98, 0.52, 0.12], [1.00, 0.88, 0.60]] },
+    { name: 'Ocean',  c: [[0.0, 0.012, 0.04], [0.02, 0.14, 0.42], [0.14, 0.62, 0.92], [0.85, 0.95, 1.00]] },
+    { name: 'Neon',   c: [[0.02, 0.0, 0.05], [0.50, 0.04, 0.52], [0.08, 0.80, 0.92], [1.00, 0.90, 1.00]] },
+    { name: 'Pastel', c: [[0.04, 0.035, 0.06], [0.50, 0.40, 0.60], [0.92, 0.72, 0.78], [0.80, 0.95, 0.90]] },
+    { name: 'Jewel',  c: [[0.015, 0.0, 0.025], [0.34, 0.03, 0.24], [0.05, 0.50, 0.34], [1.00, 0.74, 0.30]] },
+    { name: 'Gold',   c: [[0.015, 0.008, 0.0], [0.32, 0.18, 0.04], [0.92, 0.72, 0.32], [1.00, 0.96, 0.84]] },
+    { name: 'Mono',   c: [[0.008, 0.008, 0.01], [0.22, 0.22, 0.24], [0.72, 0.72, 0.75], [1.00, 1.00, 1.00]] }
+  ];
+  function hsv(h, s, v) {
+    var f = function (n) { var k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return [f(5), f(3), f(1)];
+  }
+  function randomPalette() {
+    var h = rnd(), h2 = h + rr(0.12, 0.45) * (rnd() < 0.5 ? -1 : 1), h3 = h2 + rr(0.05, 0.3);
+    h2 -= Math.floor(h2); h3 -= Math.floor(h3);
+    return { name: 'Random', c: [hsv(h, 0.9, 0.04), hsv(h, rr(0.6, 0.95), rr(0.35, 0.5)),
+                                hsv(h2, rr(0.45, 0.85), rr(0.8, 0.95)), hsv(h3, 0.3, 1.0)] };
+  }
+
+  // A "state" is one kaleidoscope: 6 vec4 for the shader.
+  var lastPal = -1;
+  function newState() {
+    var n = P.spicchi > 0 ? SEGMENTS[P.spicchi] : pick([5, 6, 6, 7, 8, 8, 9, 10, 12]);
+    var pal;
+    if (P.palette > 0) pal = PALETTES[P.palette];
+    else if (rnd() < 0.3) pal = randomPalette();
+    else { var i; do { i = 1 + Math.floor(rnd() * (PALETTES.length - 1)); } while (i === lastPal); lastPal = i; pal = PALETTES[i]; }
+    return [
+      [n, rr(0.42, 0.92), rr(0.30, 0.86), rr(0.9, 1.7)],
+      [rr(0.0, 0.45), (rnd() < 0.5 ? -1 : 1) * rr(0.6, 1.3), rr(-0.9, 0.9), 1.0],
+      pal.c[0].concat([rr(0.006, 0.016) * (rnd() < 0.5 ? -1 : 1)]),  // + colour drift
+      pal.c[1].concat([rr(0.55, 1.2)]),                                // + colour frequency
+      pal.c[2].concat([0]),
+      pal.c[3].concat([0])
+    ];
+  }
+
+  // ---------- WebGL ----------
+  var canvas = document.getElementById('gl');
+  var gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+  var glStatus = 'OK';
+  var prog, U = {};
+  function compile(type, src) {
+    var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  }
+  if (!gl) { glStatus = 'WebGL NOT AVAILABLE'; throw new Error(glStatus); }
+  prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, document.getElementById('vs').textContent));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  var loc = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  ['uRes', 'uCenter', 'uT', 'uRot', 'uWipe', 'uEdge', 'uZoom', 'uSat', 'uBright', 'uIcon', 'uVign', 'uDetail']
+    .forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+  for (var i = 0; i < 6; i++) { U['uA' + i] = gl.getUniformLocation(prog, 'uA' + i); U['uB' + i] = gl.getUniformLocation(prog, 'uB' + i); }
+
+  // ---------- scene state ----------
+  var W = 0, H = 0, scale = 1, autoScale = true;
+  var A = newState(), B = newState();
+  var prog01 = 1;          // transition progress, 1 = done
+  var pending = 0;         // clicks queued during a transition (max 1)
+  var phase = rr(0, 500), rot = rr(0, 6.28);
+  var ptr = { x: 0, y: 0, seen: false, moves: 0 };
+  var center = { x: 0, y: 0 };
+  var clicks = 0, sinceChange = 0, lastProp = '-';
+
+  function resize() {
+    var q = P.qualita === 0 ? scale : [1, 1, 0.75, 0.5][P.qualita];
+    W = Math.max(1, Math.round(window.innerWidth * q));
+    H = Math.max(1, Math.round(window.innerHeight * q));
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    gl.viewport(0, 0, W, H);
+    if (!center.x) { center.x = window.innerWidth / 2; center.y = window.innerHeight / 2; }
+  }
+  window.addEventListener('resize', resize);
+
+  function trigger() {
+    clicks++; sinceChange = 0;
+    if (P.cambioIstantaneo) { A = B = newState(); prog01 = 1; pending = 0; return; }
+    if (prog01 < 1) { pending = 1; return; }  // let the bloom finish, then start the next
+    A = B; B = newState(); prog01 = 0;
+  }
+
+  // ---------- input ----------
+  function onMove(e) { ptr.x = e.clientX; ptr.y = e.clientY; ptr.seen = true; ptr.moves++; }
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.addEventListener('pointermove', onMove, { passive: true });
+  var lastDown = 0;
+  function onDown(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    var now = performance.now(); if (now - lastDown < 120) return;  // mousedown + pointerdown = one click
+    lastDown = now; onMove(e); if (P.cambioClick) trigger();
+  }
+  document.addEventListener('mousedown', onDown, { passive: true });
+  document.addEventListener('pointerdown', onDown, { passive: true });
+
+  // ---------- update / render ----------
+  function update(dt) {
+    var sp = 0.15 + P.velocita / 100 * 1.7;
+    phase += dt * sp;
+    rot += dt * sp * 0.07;
+
+    // center: spring-free exponential follow (soft arrival, no overshoot on a wallpaper)
+    var tx = window.innerWidth / 2, ty = window.innerHeight / 2;
+    if (P.seguiCursore && ptr.seen) { tx = ptr.x; ty = ptr.y; }
+    var k = 0.4 + Math.pow(P.inseguimento / 100, 1.6) * 9;
+    var f = 1 - Math.exp(-k * dt);
+    center.x += (tx - center.x) * f; center.y += (ty - center.y) * f;
+
+    if (prog01 < 1) {
+      prog01 = Math.min(1, prog01 + dt / Math.max(0.2, P.durata / 10));
+      if (prog01 >= 1) { A = B; if (pending) { pending = 0; A = B; B = newState(); prog01 = 0; } }
+    }
+    sinceChange += dt;
+    if (P.cambioAuto > 0 && sinceChange >= P.cambioAuto) { sinceChange = 0; trigger(); clicks--; }
+  }
+
+  function farCorner() {
+    var cx = center.x, cy = center.y, w = window.innerWidth, h = window.innerHeight;
+    var dx = Math.max(cx, w - cx), dy = Math.max(cy, h - cy);
+    return Math.sqrt(dx * dx + dy * dy) / Math.min(w, h);
+  }
+
+  function ease(t) { return t * t * (3 - 2 * t); }
+
+  function render() {
+    resize();
+    var q = W / window.innerWidth;
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform2f(U.uCenter, center.x * q, H - center.y * q);
+    gl.uniform1f(U.uT, phase);
+    gl.uniform1f(U.uRot, rot);
+    var edge = 0.45;
+    gl.uniform1f(U.uEdge, edge);
+    gl.uniform1f(U.uWipe, prog01 >= 1 ? 1000 : ease(prog01) * (farCorner() + edge + 0.12));
+    gl.uniform1f(U.uZoom, Math.pow(2, (P.zoom - 50) / 40));
+    gl.uniform1f(U.uSat, P.saturazione / 85 * 1.25);
+    gl.uniform1f(U.uBright, 0.25 + P.luminosita / 100 * 1.25);
+    gl.uniform1f(U.uIcon, P.zonaIcone / 100);
+    gl.uniform1f(U.uVign, P.vignetta / 100);
+    gl.uniform1f(U.uDetail, P.dettaglio / 100);
+    var glow = P.luce / 55;
+    for (var i = 0; i < 6; i++) {
+      var a = A[i], b = B[i];
+      if (i === 1) { gl.uniform4f(U.uA1, a[0], a[1], a[2], glow); gl.uniform4f(U.uB1, b[0], b[1], b[2], glow); }
+      else { gl.uniform4f(U['uA' + i], a[0], a[1], a[2], a[3]); gl.uniform4f(U['uB' + i], b[0], b[1], b[2], b[3]); }
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---------- loop, pause, auto-degrade ----------
+  var raf = 0, last = 0, running = false;
+  var fpsN = 0, fpsT = 0, fps = 0;
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    var dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60; last = now;
+    update(dt); render();
+    fpsN++; fpsT += dt;
+    if (fpsT >= 2) {
+      fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
+      if (autoScale && P.qualita === 0 && fps < 40 && scale > 0.5) scale = scale > 0.8 ? 0.75 : 0.5;
+      diag();
+    }
+  }
+  function start() { if (running) return; running = true; last = 0; raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = typeof d === 'string' ? JSON.parse(d) : d;
+    if (s && s.IsPaused) stop(); else start();
+  };
+
+  window.livelyPropertyListener = function (name, val) {
+    lastProp = name + ' = ' + JSON.stringify(val);
+    if (name === 'nuovoPattern') { trigger(); diag(); return; }
+    if (!(name in P)) return;
+    if (typeof P[name] === 'boolean') val = (val === true || val === 'true');
+    else val = Number(val);
+    P[name] = val;
+    if (name === 'qualita') autoScale = false;
+    if (name === 'spicchi' || name === 'palette') { A = B; B = newState(); prog01 = P.cambioIstantaneo ? 1 : 0; if (P.cambioIstantaneo) A = B; }
+    document.getElementById('diag').style.display = P.diagnostica ? 'block' : 'none';
+    diag();
+  };
+
+  function diag() {
+    if (!P.diagnostica) return;
+    document.getElementById('diag').textContent =
+      'webgl:    ' + glStatus + '\n' +
+      'render:   ' + W + 'x' + H + '  scale ' + (W / window.innerWidth).toFixed(2) + (P.qualita === 0 ? ' (auto)' : '') + '\n' +
+      'fps:      ' + (fps ? fps.toFixed(1) : '...') + '\n' +
+      'mouse:    ' + (ptr.moves ? ptr.moves + ' moves' : 'NEVER RECEIVED (Lively > Settings > Wallpaper > Input: Mouse)') + '\n' +
+      'clicks:   ' + clicks + '\n' +
+      'mode:     ' + (P.seguiCursore ? 'follow cursor' : 'centered') + ', ' + (P.cambioIstantaneo ? 'instant' : 'gradual') + (P.cambioClick ? '' : ', clicks ignored') + '\n' +
+      'segments: ' + B[0][0] + '\n' +
+      'property: ' + lastProp + '\n' +
+      'errors:   ' + (window.__errors.length ? window.__errors[window.__errors.length - 1] : 'none');
+  }
+
+  // ---------- test hook (fixed step, deterministic) ----------
+  window.__scene = {
+    stop: stop, start: start,
+    step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+    seed: function (s) { seed = s >>> 0; A = newState(); B = newState(); prog01 = 1; phase = 40; rot = 1; },
+    click: trigger,
+    pointer: function (x, y) { ptr.x = x; ptr.y = y; ptr.seen = true; },
+    state: function () { return { prog: prog01, center: [center.x, center.y], W: W, H: H, fps: fps, clicks: clicks }; }
+  };
+
+  resize();
+  center.x = window.innerWidth / 2; center.y = window.innerHeight / 2;
+  start();
+})();
+</script>
+</body>
+</html>

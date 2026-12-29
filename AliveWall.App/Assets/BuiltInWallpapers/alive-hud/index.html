@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Alive HUD</title>
+<style>
+  :root { --accent: #38BDF8; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+    color: #f8fafc;
+    background: #070b14;
+  }
+  #bg {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(60% 60% at 18% 22%, rgba(56, 189, 248, 0.24), transparent 65%),
+      radial-gradient(50% 50% at 82% 76%, rgba(99, 102, 241, 0.28), transparent 65%),
+      radial-gradient(45% 45% at 52% 45%, rgba(20, 184, 166, 0.14), transparent 70%),
+      #070b14;
+    transition: background .6s ease;
+  }
+  #bg.ocean {
+    background:
+      radial-gradient(60% 60% at 22% 80%, rgba(14, 165, 233, 0.28), transparent 65%),
+      radial-gradient(55% 55% at 78% 18%, rgba(45, 212, 191, 0.22), transparent 65%),
+      #03131f;
+  }
+  #bg.obsidian {
+    background: radial-gradient(circle at 50% 42%, #131620 0%, #06070a 75%);
+  }
+  .orb {
+    position: fixed; border-radius: 50%; filter: blur(80px); opacity: 0.28;
+    animation: drift 22s ease-in-out infinite alternate;
+    background: var(--accent);
+    width: 420px; height: 420px; left: 10%; top: 18%;
+  }
+  @keyframes drift {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(120px, 60px) scale(1.18); }
+  }
+  .center {
+    position: relative; z-index: 2; width: 100%; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  }
+  .clock-wrap { text-align: center; }
+  #time {
+    font-size: clamp(64px, 10vw, 132px); font-weight: 700; letter-spacing: -0.04em;
+    line-height: 1; text-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  }
+  #date {
+    margin-top: 10px; font-size: clamp(16px, 2vw, 22px); font-weight: 500;
+    color: rgba(248, 250, 252, 0.72); letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .cards { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; padding: 0 24px; }
+  .glass {
+    background: rgba(15, 22, 38, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    backdrop-filter: blur(22px);
+    border-radius: 18px;
+    padding: 16px 22px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+  .gauge { display: flex; align-items: center; gap: 14px; min-width: 170px; }
+  svg.ring { width: 54px; height: 54px; transform: rotate(-90deg); }
+  svg.ring circle.track { fill: none; stroke: rgba(255,255,255,0.12); stroke-width: 6; }
+  svg.ring circle.prog { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+  .g-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.6); }
+  .g-val { font-size: 22px; font-weight: 700; margin-top: 2px; }
+  .g-sub { font-size: 11px; color: rgba(255,255,255,0.5); }
+  #mediaCard { display: flex; align-items: center; gap: 14px; max-width: 340px; }
+  #mediaArt { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,0.08); flex-shrink: 0; }
+  #mediaTitle { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  #mediaArtist { font-size: 12px; color: rgba(255,255,255,0.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div class="orb"></div>
+<div class="center">
+  <div class="clock-wrap">
+    <div id="time">12:00</div>
+    <div id="date">Loading...</div>
+  </div>
+  <div class="cards">
+    <div class="glass gauge" id="cpuCard">
+      <svg class="ring" viewBox="0 0 60 60">
+        <circle class="track" cx="30" cy="30" r="24" />
+        <circle class="prog" id="cpuArc" cx="30" cy="30" r="24" stroke-dasharray="150.8" stroke-dashoffset="150.8" />
+      </svg>
+      <div>
+        <div class="g-label">CPU Usage</div>
+        <div class="g-val" id="cpuVal">0%</div>
+        <div class="g-sub" id="cpuSub">Ready</div>
+      </div>
+    </div>
+    <div class="glass gauge" id="ramCard">
+      <svg class="ring" viewBox="0 0 60 60">
+        <circle class="track" cx="30" cy="30" r="24" />
+        <circle class="prog" id="ramArc" cx="30" cy="30" r="24" stroke-dasharray="150.8" stroke-dashoffset="150.8" />
+      </svg>
+      <div>
+        <div class="g-label">Memory</div>
+        <div class="g-val" id="ramVal">0%</div>
+        <div class="g-sub" id="ramSub">0 / 0 GB</div>
+      </div>
+    </div>
+    <div class="glass hidden" id="mediaCard">
+      <img id="mediaArt" alt="" />
+      <div>
+        <div class="g-label">Now Playing</div>
+        <div id="mediaTitle">—</div>
+        <div id="mediaArtist">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const props = {
+  use24Hour: true,
+  showSeconds: false,
+  showSysInfo: true,
+  showMedia: true,
+  accentColor: '#38BDF8',
+  bgTheme: 0
+};
+let hasMedia = false;
+
+function applyUI() {
+  document.documentElement.style.setProperty('--accent', props.accentColor || '#38BDF8');
+  const bg = document.getElementById('bg');
+  bg.className = props.bgTheme === 1 ? 'ocean' : props.bgTheme === 2 ? 'obsidian' : '';
+  document.getElementById('cpuCard').classList.toggle('hidden', !props.showSysInfo);
+  document.getElementById('ramCard').classList.toggle('hidden', !props.showSysInfo);
+  document.getElementById('mediaCard').classList.toggle('hidden', !(props.showMedia && hasMedia));
+  updateClock();
+}
+
+window.livelyPropertyListener = (name, val) => {
+  if (name in props) props[name] = val;
+  applyUI();
+};
+
+const circ = 150.8;
+window.livelySystemInformation = (data) => {
+  try {
+    const s = typeof data === 'string' ? JSON.parse(data) : data;
+    const cpu = Math.max(0, Math.min(100, Number(s.CurrentCpu) || 0));
+    document.getElementById('cpuVal').textContent = Math.round(cpu) + '%';
+    document.getElementById('cpuArc').style.strokeDashoffset = (circ * (1 - cpu / 100)).toFixed(1);
+    if (s.NameCpu) document.getElementById('cpuSub').textContent = s.NameCpu.split(' ').slice(0, 3).join(' ');
+
+    const totalMb = Number(s.TotalRam) || 0;
+    const usedMb = Number(s.UsedRam ?? (totalMb - (Number(s.CurrentRam) || 0))) || 0;
+    const ramPct = totalMb > 0 ? Math.max(0, Math.min(100, (usedMb / totalMb) * 100)) : 0;
+    document.getElementById('ramVal').textContent = Math.round(ramPct) + '%';
+    document.getElementById('ramArc').style.strokeDashoffset = (circ * (1 - ramPct / 100)).toFixed(1);
+    document.getElementById('ramSub').textContent = `${(usedMb / 1024).toFixed(1)} / ${(totalMb / 1024).toFixed(1)} GB`;
+  } catch {}
+};
+
+window.livelyCurrentTrack = (data) => {
+  try {
+    const t = typeof data === 'string' ? JSON.parse(data) : data;
+    if (!t || !t.Title) {
+      hasMedia = false;
+    } else {
+      hasMedia = true;
+      document.getElementById('mediaTitle').textContent = t.Title;
+      document.getElementById('mediaArtist').textContent = t.Artist || t.AlbumTitle || '';
+      const art = document.getElementById('mediaArt');
+      if (t.Thumbnail) art.src = 'data:image/png;base64,' + t.Thumbnail;
+      else art.removeAttribute('src');
+    }
+    applyUI();
+  } catch {}
+};
+
+function updateClock() {
+  const d = new Date();
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const s = String(d.getSeconds()).padStart(2, '0');
+  let suffix = '';
+  if (!props.use24Hour) {
+    suffix = h >= 12 ? ' PM' : ' AM';
+    h = h % 12 || 12;
+  }
+  const hh = String(h).padStart(2, '0');
+  document.getElementById('time').textContent = `${hh}:${m}${props.showSeconds ? ':' + s : ''}${suffix}`;
+  document.getElementById('date').textContent = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
+setInterval(updateClock, 500);
+applyUI();
+</script>
+</body>
+</html>

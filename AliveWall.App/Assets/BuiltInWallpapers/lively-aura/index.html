@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aura</title>
+<script>
+window.__errs = [];
+window.addEventListener('error', function (e) {
+  window.__errs.push(String(e.message || e));
+  var b = document.getElementById('errbar');
+  if (b) { b.textContent = 'error: ' + window.__errs.join(' | '); b.style.display = 'block'; }
+});
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#efe2ef}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#errbar{position:fixed;left:0;right:0;bottom:0;background:#c0182b;color:#fff;font:12px/1.4 monospace;padding:4px 8px;display:none;z-index:9}
+#diag{position:fixed;right:16px;top:16px;background:rgba(0,0,0,.6);color:#d8ffe0;font:12px/1.5 monospace;padding:8px 10px;white-space:pre;display:none;z-index:8;pointer-events:none;border-radius:6px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 a;
+void main(){ gl_Position = vec4(a, 0.0, 1.0); }
+</script>
+<script id="common" type="x-shader/x-fragment">
+precision highp float;
+uniform float ASP;
+uniform float T;
+uniform vec3 BG;
+uniform vec3 OC[12];
+uniform vec4 OB[12];
+uniform vec4 OS[12];
+uniform float SOFT;
+uniform float WARP;
+uniform float BASEW;
+float h2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float vn(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * vn(p); p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + 7.1; a *= 0.5; }
+  return s;
+}
+vec2 gGrad;
+vec3 aura(vec2 q){
+  gGrad = vec2(0.0);
+  vec2 w = vec2(fbm(q * 1.4 + vec2(T * 0.03, 1.7)), fbm(q * 1.4 + vec2(5.2, -T * 0.025))) - 0.5;
+  vec2 qw = q + w * WARP;
+  vec3 acc = BG * BASEW;
+  float ws = BASEW;
+  for (int i = 0; i < 12; i++) {
+    vec4 o = OB[i];
+    if (o.w > 0.001) {
+      vec2 d = qw - o.xy;
+      vec2 sv = OS[i].xy;
+      float st = OS[i].z;
+      float a = dot(d, sv) / (1.0 + st);
+      float b = dot(d, vec2(-sv.y, sv.x)) * (1.0 + st * 0.6);
+      float g = exp(-(a * a + b * b) / (o.z * o.z));
+      g = pow(g, SOFT) * o.w;
+      acc += OC[i] * g;
+      ws += g;
+      gGrad += g * SOFT * (-2.0 * d / (o.z * o.z));
+    }
+  }
+  vec3 c = acc / ws;
+  c *= 0.96 + 0.08 * (ws / (ws + 1.0));
+  return c;
+}
+vec2 decV(vec4 t){ return (t.xy * 255.0 - 128.0) / 127.0; }
+vec2 encV(vec2 v){ return (clamp(v, -1.0, 1.0) * 127.0 + 128.0) / 255.0; }
+</script>
+<script id="fsVel" type="x-shader/x-fragment">
+uniform sampler2D VT;
+uniform vec2 SR;
+uniform vec2 C0;
+uniform vec2 C1;
+uniform vec2 CV;
+uniform float CR;
+uniform float CS;
+uniform float HOLD;
+uniform vec4 RP[3];
+uniform float VDEC;
+uniform float ADV;
+void main(){
+  vec2 uv = gl_FragCoord.xy / SR;
+  vec2 pq = vec2(uv.x * ASP, uv.y);
+  vec2 v = decV(texture2D(VT, uv));
+  v = decV(texture2D(VT, uv - vec2(v.x / ASP, v.y) * ADV));
+  vec2 a = vec2(C0.x * ASP, C0.y), b = vec2(C1.x * ASP, C1.y), ba = b - a;
+  float h = clamp(dot(pq - a, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0);
+  float d = length(pq - a - ba * h);
+  float w = exp(-d * d / (CR * CR));
+  v = mix(v, CV, clamp(w * CS, 0.0, 1.0));
+  vec2 rel = pq - b;
+  float rd = length(rel);
+  vec2 tang = vec2(-rel.y, rel.x) / max(rd, 1e-3);
+  v += tang * HOLD * exp(-rd * rd / 0.05) * 0.09 * (rd / (rd + 0.04));
+  for (int i = 0; i < 3; i++) {
+    vec4 r = RP[i];
+    if (r.w > 0.0) {
+      vec2 rr = pq - vec2(r.x * ASP, r.y);
+      float rl = length(rr);
+      float ring = exp(-pow((rl - r.z * 0.42) / 0.05, 2.0));
+      v += rr / max(rl, 1e-3) * ring * r.w * 0.14;
+    }
+  }
+  v *= VDEC;
+  v = sign(v) * max(abs(v) - 0.006, 0.0);
+  gl_FragColor = vec4(encV(v), 0.0, 1.0);
+}
+</script>
+<script id="fsSmear" type="x-shader/x-fragment">
+uniform sampler2D ST;
+uniform sampler2D VT;
+uniform vec2 SR;
+uniform vec2 C0;
+uniform vec2 C1;
+uniform vec2 CV;
+uniform float CR;
+uniform float CS;
+uniform float SDEC;
+uniform float ADV;
+uniform float DISP;
+uniform float SEED;
+uniform vec3 BC;
+uniform float BL;
+void main(){
+  vec2 uv = gl_FragCoord.xy / SR;
+  vec2 pq = vec2(uv.x * ASP, uv.y);
+  vec2 v = decV(texture2D(VT, uv));
+  vec4 s = texture2D(ST, uv - vec2(v.x / ASP, v.y) * ADV);
+  float na = max(s.a * SDEC - 0.002, 0.0);
+  s.rgb *= na / max(s.a, 1e-4);
+  s.a = na;
+  if (CR > 0.002) {
+    vec2 a = vec2(C0.x * ASP, C0.y), b = vec2(C1.x * ASP, C1.y), ba = b - a;
+    float l2 = dot(ba, ba);
+    float h = clamp(dot(pq - a, ba) / max(l2, 1e-9), 0.0, 1.0);
+    vec2 dv = pq - a - ba * h;
+    float d = length(dv);
+    vec2 bn = l2 > 1e-10 ? ba / sqrt(l2) : vec2(1.0, 0.0);
+    float across = (bn.x * dv.y - bn.y * dv.x) / CR;
+    float rad = CR * (0.82 + 0.36 * vn(vec2(dot(pq, bn) * 38.0, SEED)));
+    float body = 1.0 - smoothstep(rad * 0.4, rad, d);
+    float bristle = vn(vec2(across * 9.0 + SEED * 3.1, 0.5)) * 0.6 + vn(vec2(across * 23.0 + SEED, 2.0)) * 0.4;
+    float load = 0.45 + 0.55 * smoothstep(0.2, 0.75, bristle);
+    float w = clamp(body * CS, 0.0, 1.0);
+    if (w > 0.002) {
+      vec3 pick = aura(pq - bn * 0.16 * length(CV) - v * DISP);
+      vec3 col = mix(pick, BC, BL);
+      col = s.a > 0.05 ? mix(col, s.rgb / s.a, 0.45) : col;
+      col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.65) * (0.84 + 0.22 * bristle);
+      col *= 1.0 - 0.22 * smoothstep(0.55, 1.0, d / rad);
+      float w2 = w * 0.6;
+      s.rgb = s.rgb * (1.0 - w2) + col * load * w2;
+      s.a = s.a * (1.0 - w2) + load * w2;
+    }
+  }
+  gl_FragColor = s;
+}
+</script>
+<script id="fsComp" type="x-shader/x-fragment">
+uniform sampler2D ST;
+uniform sampler2D VT;
+uniform vec2 R;
+uniform float DISP;
+uniform vec4 RP[3];
+uniform vec2 CUR;
+uniform float CA;
+uniform float GRAIN;
+uniform float ICON;
+uniform float FR;
+uniform float GEL;
+uniform float IRI;
+uniform vec2 SSR;
+void main(){
+  vec2 p = gl_FragCoord.xy;
+  vec2 uv = p / R;
+  vec2 q = vec2(uv.x * ASP, uv.y);
+  vec2 v = decV(texture2D(VT, uv));
+  vec2 qd = q - v * DISP;
+  vec2 roff = vec2(0.0);
+  float ringL = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec4 r = RP[i];
+    if (r.w > 0.0) {
+      vec2 rr = q - vec2(r.x * ASP, r.y);
+      float rl = length(rr);
+      float x = (rl - r.z * 0.42) / 0.045;
+      float prof = -2.0 * x * exp(-x * x);
+      roff += rr / max(rl, 1e-3) * prof * r.w * 0.035;
+      ringL += max(prof, 0.0) * r.w;
+    }
+  }
+  vec3 c;
+  if (dot(roff, roff) > 1e-7) {
+    c.g = aura(qd - roff).g;
+    c.r = aura(qd - roff * 1.25).r;
+    c.b = aura(qd - roff * 0.75).b;
+  } else {
+    c = aura(qd);
+  }
+  vec2 gr = gGrad;
+  vec4 s = texture2D(ST, uv);
+  c = c * (1.0 - s.a * 0.85) + s.rgb * 0.85;
+  vec2 px = 1.0 / SSR;
+  vec2 sg = vec2(texture2D(ST, uv + vec2(px.x, 0.0)).a - texture2D(ST, uv - vec2(px.x, 0.0)).a,
+                 texture2D(ST, uv + vec2(0.0, px.y)).a - texture2D(ST, uv - vec2(0.0, px.y)).a);
+  vec3 sn = normalize(vec3(-sg * 3.2, 1.0));
+  c *= 1.0 - (1.0 - sn.z) * 0.7 * s.a;
+  c += vec3(pow(max(dot(sn, normalize(vec3(-0.35, 0.5, 1.0))), 0.0), 24.0)) * 0.42 * s.a * (0.5 + 0.5 * GEL);
+  vec3 n = normalize(vec3(-gr * GEL * 0.1, 1.0));
+  vec3 Ld = normalize(vec3(-0.45, 0.55, 0.75));
+  float dif = dot(n, Ld);
+  c *= 0.86 + 0.22 * dif;
+  float sp = pow(max(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0), 60.0);
+  c += vec3(sp) * 0.2 * GEL;
+  float fres = clamp(1.0 - n.z, 0.0, 1.0);
+  vec3 irid = 0.5 + 0.5 * cos(6.2831 * (fres * 6.0 + T * 0.015 + vec3(0.0, 0.33, 0.67)));
+  c = mix(c, c * 0.75 + irid * 0.3, clamp(fres * 7.0, 0.0, 1.0) * IRI);
+  c += vec3(1.0, 0.98, 0.95) * ringL * 0.05;
+  vec2 tq = vec2(uv.x * ASP, 1.0 - uv.y);
+  float ic = 1.0 - smoothstep(0.0, 0.8, length(tq * vec2(0.85, 1.3)));
+  c = mix(c, c * 0.5, ic * ICON);
+  float dc = length(q - vec2(CUR.x * ASP, CUR.y));
+  float shimmer = 1.0 + 1.8 * exp(-dc * dc / 0.012) * CA;
+  float g = h2(p + fract(FR * 0.137) * 311.0) - 0.5;
+  c += g * GRAIN * 0.06 * shimmer;
+  gl_FragColor = vec4(c, 1.0);
+}
+</script>
+<script>
+(function(){
+(function(){ var s = 20261105; Math.random = function(){ s |= 0; s = s + 0x6D2B79F5 | 0; var t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();
+
+var PALS = [
+  { bg:'#eadcf0', c:['#ff8fc2','#ffd86e','#7fa8ff','#b993ff','#ffb48f'] },
+  { bg:'#d9def0', c:['#6fd6f5','#ffa8dc','#a993ff','#ffe39a','#7fe8c0'] },
+  { bg:'#2a1433', c:['#ff6a4d','#ffad4a','#e2457f','#6d34a6','#ffd19a'] },
+  { bg:'#04182e', c:['#1798c4','#5fe0cf','#2453cc','#9eeaff','#0b5f86'] },
+  { bg:'#dfe7d0', c:['#8fbd6c','#e0e99a','#4f8551','#f3dfb4','#a9cf92'] },
+  { bg:'#0b0a1d', c:['#6a4bff','#ff5ea0','#27c8ff','#ffae66','#3a2a92'] }
+];
+var P = { palette:0, orbs:6, softness:55, speed:50, grain:40, smear:70, gel:55, iridescence:40, magnet:0, magnetStrength:55, cursorFollow:65, reactivity:55, iconShade:45, diag:false };
+var cv = document.getElementById('c');
+var gl = cv.getContext('webgl', { antialias:false, premultipliedAlpha:false, preserveDrawingBuffer:true });
+var diagEl = document.getElementById('diag');
+if (!gl) { window.__errs.push('WebGL not available'); document.body.style.background = 'linear-gradient(120deg,#ff9ec7,#ffe08a,#8fb8ff)'; }
+
+function hex(h){ var n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+var COMMON = document.getElementById('common').textContent;
+function sh(type, src){ var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { var l = gl.getShaderInfoLog(s); window.__errs.push('shader: ' + l); throw new Error('shader: ' + l); } return s; }
+function program(fsId, names){
+  var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, document.getElementById('vs').textContent));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, COMMON + document.getElementById(fsId).textContent)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) window.__errs.push('link: ' + gl.getProgramInfoLog(p));
+  var u = {}; names.concat(['ASP','T','BG','OC','OB','OS','SOFT','WARP','BASEW']).forEach(function(n){ u[n] = gl.getUniformLocation(p, n); });
+  return { p: p, u: u, a: gl.getAttribLocation(p, 'a') };
+}
+var PV, PS, PC, quad;
+if (gl) {
+  PV = program('fsVel', ['VT','SR','C0','C1','CV','CR','CS','HOLD','RP','VDEC','ADV']);
+  PS = program('fsSmear', ['ST','VT','SR','C0','C1','CV','CR','CS','SDEC','ADV','DISP','SEED','BC','BL']);
+  PC = program('fsComp', ['ST','VT','R','DISP','RP','CUR','CA','GRAIN','ICON','FR','GEL','IRI','SSR']);
+  quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+}
+function target(w, h, clear){
+  var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  var f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  gl.clearColor(clear[0], clear[1], clear[2], clear[3]); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { t: t, f: f };
+}
+
+var W = 2, H = 2, cssW = 2, cssH = 2, scale = 1, QS = [0.75, 0.55, 0.4], autoLevel = 0;
+var SIM = { w: 2, h: 2, sw: 2, sh: 2, V: null, S: null };
+function resize(){ cssW = Math.max(2, innerWidth); cssH = Math.max(2, innerHeight);
+  scale = QS[autoLevel] * Math.min(window.devicePixelRatio || 1, 1.5);
+  W = Math.max(2, Math.round(cssW * scale)); H = Math.max(2, Math.round(cssH * scale)); cv.width = W; cv.height = H;
+  if (!gl) return;
+  var sw = Math.max(64, Math.round(cssW * 0.25)), shh = Math.max(36, Math.round(cssH * 0.25));
+  if (sw !== SIM.w || shh !== SIM.h) { SIM.w = sw; SIM.h = shh; var z = [128 / 255, 128 / 255, 0, 1];
+    SIM.V = [target(sw, shh, z), target(sw, shh, z)];
+    SIM.sw = sw * 2; SIM.sh = shh * 2; SIM.S = [target(SIM.sw, SIM.sh, [0, 0, 0, 0]), target(SIM.sw, SIM.sh, [0, 0, 0, 0])]; }
+}
+addEventListener('resize', resize); resize();
+
+var colCur = [], colTgt = [];
+var album = null;
+function targetPalette(){ if (P.palette === 6) return album || PALS[0]; return PALS[P.palette] || PALS[0]; }
+function setTargets(){ var pl = targetPalette(); colTgt = [hex(pl.bg)].concat(pl.c.map(hex)); }
+setTargets(); colCur = colTgt.map(function(c){ return c.slice(); });
+
+var orbs = [];
+for (var i = 0; i < 8; i++) { var o = { ax: 0.12 + Math.random() * 0.8, ay: 0.15 + Math.random() * 0.7, fx: 0.022 + Math.random() * 0.025, fy: 0.018 + Math.random() * 0.022, px: Math.random() * 6.28, py: Math.random() * 6.28, rx: 0.12 + Math.random() * 0.24, ry: 0.1 + Math.random() * 0.2, r: 0.3 + Math.random() * 0.16, ci: 1 + (i % 5), band: (i * 7 + 3) % 16, x: 0, y: 0, vx: 0, vy: 0, init: false }; orbs.push(o); }
+var blooms = [], bloomCi = 2, ripples = [];
+var time = 0, simT = 0, frameNo = 0;
+var ptr = { x: -1, y: -1, t: -1e9, down: false, downT: 0 };
+var cur = { x: 0.6, y: 0.5, vx: 0, vy: 0, a: 0, ci: 1, init: false };
+var eff = { x: 0.6, y: 0.5, px: 0.6, py: 0.5 };
+var hold = 0;
+function inPanel(e){ return e.target && e.target.closest && e.target.closest('#pn'); }
+function onMove(e){ ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = time; }
+function press(x, y){ ptr.x = x; ptr.y = y; ptr.t = time; ptr.down = true; ptr.downT = time; spawnBloom(x / cssW, y / cssH); }
+function release(){ ptr.down = false; }
+document.addEventListener('mousemove', onMove, { passive:true });
+document.addEventListener('pointermove', onMove, { passive:true });
+document.addEventListener('mousedown', function(e){ if (inPanel(e)) return; press(e.clientX, e.clientY); }, { passive:true });
+document.addEventListener('mouseup', release, { passive:true });
+document.addEventListener('pointerup', release, { passive:true });
+function spawnBloom(x, y){ blooms.push({ x: x, y: y, age: 0, ci: bloomCi }); bloomCi = bloomCi % 5 + 1; if (blooms.length > 3) blooms.shift();
+  ripples.push({ x: x, y: y, age: 0 }); if (ripples.length > 3) ripples.shift(); }
+
+var AU = { bands: new Float32Array(16), raw: new Float32Array(16), peak: 0.05, hist: [], lastBeat: -9, lastPacket: -9, packets: 0, max: 0, beat: 0 };
+window.livelyAudioListener = function (a) {
+  AU.packets++; AU.lastPacket = time; var m = 0;
+  for (var b = 0; b < 16; b++) { var i0 = Math.floor(Math.pow(b / 16, 1.9) * 128), i1 = Math.max(i0 + 1, Math.floor(Math.pow((b + 1) / 16, 1.9) * 128)); var s = 0; for (var i = i0; i < i1; i++) s += a[i] || 0; s /= (i1 - i0); AU.raw[b] = s; if (s > m) m = s; }
+  AU.peak = Math.max(AU.peak * 0.995, m, 0.02); AU.max = Math.max(AU.max, m);
+  for (b = 0; b < 16; b++) { var v = AU.raw[b] / AU.peak; AU.bands[b] += (v - AU.bands[b]) * (v > AU.bands[b] ? 0.5 : 0.06); }
+  var e = ((a[0] || 0) + (a[1] || 0) + (a[2] || 0)) / 3; AU.hist.push(e); if (AU.hist.length > 43) AU.hist.shift();
+  var avg = 0; for (var j = 0; j < AU.hist.length; j++) avg += AU.hist[j]; avg /= AU.hist.length;
+  if (e > avg * 1.42 && e > 0.005 && time - AU.lastBeat > 0.19) { AU.lastBeat = time; AU.beat = 1; }
+};
+
+var track = { title: '', artist: '', cover: false };
+function coverPalette(img){
+  var n = 24, c = document.createElement('canvas'); c.width = c.height = n; var g = c.getContext('2d'); g.drawImage(img, 0, 0, n, n);
+  var d = g.getImageData(0, 0, n, n).data, px = [];
+  for (var i = 0; i < d.length; i += 4) px.push([d[i] / 255, d[i + 1] / 255, d[i + 2] / 255]);
+  var k = 5, cen = []; for (var j = 0; j < k; j++) cen.push(px[Math.floor((j + 0.5) / k * px.length)].slice());
+  for (var it = 0; it < 8; it++) {
+    var sum = cen.map(function(){ return [0, 0, 0, 0]; });
+    px.forEach(function(p){ var best = 0, bd = 9; for (var j = 0; j < k; j++) { var dd = (p[0] - cen[j][0]) * (p[0] - cen[j][0]) + (p[1] - cen[j][1]) * (p[1] - cen[j][1]) + (p[2] - cen[j][2]) * (p[2] - cen[j][2]); if (dd < bd) { bd = dd; best = j; } } var s = sum[best]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; });
+    sum.forEach(function(s, j){ if (s[3]) cen[j] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+  }
+  function lum(c){ return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; }
+  cen.sort(function(a, b){ return lum(a) - lum(b); });
+  function toHex(c){ return '#' + c.map(function(v){ return ('0' + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); }).join(''); }
+  var cols = cen.map(function(c){ var l = lum(c); return c.map(function(v){ return Math.min(1, l + (v - l) * 1.25 + 0.06); }); });
+  album = { bg: toHex(cen[0].map(function(v){ return v * 0.6; })), c: cols.slice(0).reverse().map(toHex) };
+  setTargets();
+}
+window.livelyCurrentTrack = function (data) {
+  var t = null;
+  try { t = typeof data === 'string' ? JSON.parse(data) : data; } catch (e) { t = null; }
+  if (!t) { track = { title: '', artist: '', cover: false }; album = null; setTargets(); return; }
+  track.title = t.Title || ''; track.artist = t.Artist || ''; track.cover = !!t.Thumbnail;
+  if (t.Thumbnail) { var img = new Image(); img.onload = function(){ try { coverPalette(img); } catch (e) { window.__errs.push('cover: ' + e.message); } }; img.src = 'data:image/png;base64,' + t.Thumbnail; }
+  else { album = null; setTargets(); }
+};
+
+window.livelyPropertyListener = function (name, val) {
+  if (!(name in P)) return;
+  if (typeof P[name] === 'number') val = Number(val);
+  P[name] = val;
+  if (name === 'palette') setTargets();
+  if (name === 'diag') diagEl.style.display = val ? 'block' : 'none';
+};
+
+function setCommon(prog){
+  var u = prog.u, aspect = cssW / cssH, react = P.reactivity / 100;
+  gl.uniform1f(u.ASP, aspect); gl.uniform1f(u.T, simT); gl.uniform3fv(u.BG, colCur[0]);
+  var oc = [], ob = [], os = [];
+  var n = Math.max(2, Math.min(8, P.orbs | 0));
+  for (var i = 0; i < 8; i++) {
+    var o = orbs[i], band = AU.bands[o.band] * react;
+    var sp = Math.hypot(o.vx * aspect, o.vy), st = Math.min(1.4, sp * 2.2);
+    oc = oc.concat(colCur[o.ci]);
+    ob.push(o.x * aspect, 1 - o.y, o.r * (1 + band * 0.22 + AU.beat * react * 0.05), i < n ? 1 : 0);
+    os.push(sp > 1e-4 ? o.vx * aspect / sp : 1, sp > 1e-4 ? -o.vy / sp : 0, st, 0);
+  }
+  oc = oc.concat(colCur[cur.ci]);
+  var cs = Math.hypot(cur.vx * aspect, cur.vy);
+  ob.push(cur.x * aspect, 1 - cur.y, 0.24, cur.a * 1.6);
+  os.push(cs > 1e-4 ? cur.vx * aspect / cs : 1, cs > 1e-4 ? -cur.vy / cs : 0, Math.min(1.6, cs * 2.5), 0);
+  for (var j = 0; j < 3; j++) {
+    var bl = blooms[j];
+    if (bl) { var e = 1 - Math.pow(1 - Math.min(1, bl.age / 3), 3); var f = bl.age < 1 ? bl.age : Math.max(0, 1 - (bl.age - 1) / 8);
+      oc = oc.concat(colCur[bl.ci]); ob.push(bl.x * aspect, 1 - bl.y, 0.05 + 0.33 * e, f * 1.8); }
+    else { oc.push(0, 0, 0); ob.push(0, 0, 0.1, 0); }
+    os.push(1, 0, 0, 0);
+  }
+  gl.uniform3fv(u.OC, oc); gl.uniform4fv(u.OB, ob); gl.uniform4fv(u.OS, os);
+  gl.uniform1f(u.SOFT, 1.9 - P.softness / 100 * 1.4);
+  gl.uniform1f(u.WARP, 0.14 + P.softness / 100 * 0.1);
+  gl.uniform1f(u.BASEW, 0.12);
+}
+function ripplesArr(){ var a = []; for (var j = 0; j < 3; j++) { var r = ripples[j]; if (r) a.push(r.x, 1 - r.y, r.age, Math.max(0, 1 - r.age / 2.4)); else a.push(0, 0, 0, 0); } return a; }
+function drawTo(fb, w, h, prog){ gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(prog.a); gl.vertexAttribPointer(prog.a, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function bindTex(unit, t){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+
+var brush = { w: 0, seed: 0, moving: false, c: [0, 0, 0] };
+function colourAt(x, y){
+  var aspect = cssW / cssH, n = Math.max(2, Math.min(8, P.orbs | 0)), soft = 1.9 - P.softness / 100 * 1.4;
+  var acc = colCur[0].map(function(v){ return v * 0.12; }), ws = 0.12;
+  function add(ox, oy, r, st, col){ var dx = (ox - x) * aspect, dy = oy - y, g = Math.pow(Math.exp(-(dx * dx + dy * dy) / (r * r)), soft) * st;
+    acc[0] += col[0] * g; acc[1] += col[1] * g; acc[2] += col[2] * g; ws += g; }
+  for (var i = 0; i < n; i++) add(orbs[i].x, orbs[i].y, orbs[i].r, 1, colCur[orbs[i].ci]);
+  add(cur.x, cur.y, 0.24, cur.a * 1.6, colCur[cur.ci]);
+  return acc.map(function(v){ return v / ws; });
+}
+function simStep(dt){
+  if (!gl) return;
+  var aspect = cssW / cssH;
+  var c0 = [eff.px, 1 - eff.py], c1 = [eff.x, 1 - eff.y];
+  var vx = (c1[0] - c0[0]) * aspect / dt, vy = (c1[1] - c0[1]) / dt, sp = Math.hypot(vx, vy);
+  var mag = Math.min(1, sp / 0.35), cvx = sp > 1e-5 ? vx / sp * mag : 0, cvy = sp > 1e-5 ? vy / sp * mag : 0;
+  var active = time - ptr.t < 6 && ptr.x >= 0;
+  var jump = sp * dt > 0.08;
+  var cs = jump ? 0 : (P.smear / 100) * (active ? 1 : 0.45);
+  var moving = sp > 0.04 && !jump;
+  var here = colourAt(eff.x, eff.y);
+  if (moving && !brush.moving) { brush.seed = Math.random() * 50; brush.c = here; }
+  var kc = 1 - Math.exp(-dt / 1.8);
+  for (var ci = 0; ci < 3; ci++) brush.c[ci] += (here[ci] - brush.c[ci]) * kc;
+  brush.moving = moving;
+  if (jump) brush.w = 0;
+  var bw = moving ? (0.045 + P.smear / 100 * 0.045) * (1.25 - 0.55 * Math.min(1, sp / 1.5)) : 0;
+  brush.w += (bw - brush.w) * (1 - Math.exp(-dt / (bw > brush.w ? 0.12 : 0.2)));
+  var rp = ripplesArr();
+  gl.useProgram(PV.p); setCommon(PV); var u = PV.u;
+  bindTex(0, SIM.V[0].t); gl.uniform1i(u.VT, 0);
+  gl.uniform2f(u.SR, SIM.w, SIM.h); gl.uniform2f(u.C0, c0[0], c0[1]); gl.uniform2f(u.C1, c1[0], c1[1]);
+  gl.uniform2f(u.CV, cvx, cvy); gl.uniform1f(u.CR, 0.11); gl.uniform1f(u.CS, cs * 0.9);
+  gl.uniform1f(u.HOLD, hold); gl.uniform4fv(u.RP, rp);
+  gl.uniform1f(u.VDEC, Math.exp(-dt / 1.3)); gl.uniform1f(u.ADV, 0.22 * dt);
+  drawTo(SIM.V[1].f, SIM.w, SIM.h, PV); SIM.V.reverse();
+  gl.useProgram(PS.p); setCommon(PS); u = PS.u;
+  bindTex(0, SIM.S[0].t); gl.uniform1i(u.ST, 0); bindTex(1, SIM.V[0].t); gl.uniform1i(u.VT, 1);
+  gl.uniform2f(u.SR, SIM.sw, SIM.sh); gl.uniform2f(u.C0, c0[0], c0[1]); gl.uniform2f(u.C1, c1[0], c1[1]);
+  gl.uniform2f(u.CV, cvx, cvy); gl.uniform1f(u.CR, brush.w); gl.uniform1f(u.CS, cs * 1.7); gl.uniform1f(u.SEED, brush.seed); gl.uniform3fv(u.BC, brush.c); gl.uniform1f(u.BL, 0.85);
+  gl.uniform1f(u.SDEC, Math.exp(-dt / 5)); gl.uniform1f(u.ADV, 0.06 * dt); gl.uniform1f(u.DISP, 0.1);
+  drawTo(SIM.S[1].f, SIM.sw, SIM.sh, PS); SIM.S.reverse();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+function update(dt){
+  time += dt;
+  simT += dt * (0.15 + P.speed / 100 * 1.6);
+  var aspect = cssW / cssH;
+  var k = 1 - Math.exp(-1.2 * dt);
+  for (var i = 0; i < colCur.length; i++) for (var j = 0; j < 3; j++) colCur[i][j] += (colTgt[i][j] - colCur[i][j]) * k;
+  var active = time - ptr.t < 6 && ptr.x >= 0;
+  var tx, ty;
+  if (active) { tx = ptr.x / cssW; ty = ptr.y / cssH; }
+  else { tx = 0.6 + 0.24 * Math.sin(simT * 0.19 + 0.4) + 0.06 * Math.sin(simT * 0.47); ty = 0.55 + 0.2 * Math.sin(simT * 0.143 + 1.9); }
+  eff.px = eff.x; eff.py = eff.y;
+  if (!cur.init) { cur.x = tx; cur.y = ty; eff.x = eff.px = tx; eff.y = eff.py = ty; cur.init = true; }
+  if (active) { eff.x = tx; eff.y = ty; } else { eff.x += (tx - eff.x) * (1 - Math.exp(-3 * dt)); eff.y += (ty - eff.y) * (1 - Math.exp(-3 * dt)); }
+  var follow = P.cursorFollow / 100;
+  var st = 1.5 + follow * 3, dm = 2.6 + follow * 1.2;
+  cur.vx += ((tx - cur.x) * st - cur.vx * dm) * dt; cur.vy += ((ty - cur.y) * st - cur.vy * dm) * dt;
+  cur.x += cur.vx * dt; cur.y += cur.vy * dt;
+  cur.a += ((active ? 1 : 0.45) * follow - cur.a) * (1 - Math.exp(-1.5 * dt));
+  cur.ci = 1 + Math.floor(simT * 0.02) % 5;
+  var holding = ptr.down && time - ptr.downT > 0.25;
+  hold += ((holding ? 1 : 0) - hold) * (1 - Math.exp(-4 * dt));
+  var mg = P.magnetStrength / 100 * (P.magnet === 0 ? 1 : -1.3) * (active ? 1 : 0.35);
+  for (i = 0; i < 8; i++) {
+    var o = orbs[i];
+    var hx = o.ax + o.rx * Math.sin(simT * o.fx * 6.283 + o.px), hy = o.ay + o.ry * Math.sin(simT * o.fy * 6.283 + o.py);
+    if (!o.init) { o.x = hx; o.y = hy; o.init = true; }
+    var ax = (hx - o.x) * 2.2, ay = (hy - o.y) * 2.2;
+    var dx = (eff.x - o.x) * aspect, dy = eff.y - o.y, d = Math.hypot(dx, dy) + 1e-4;
+    var f = mg * Math.exp(-d * d / 0.09) * 2.6;
+    ax += dx / d * f / aspect; ay += dy / d * f;
+    if (hold > 0.01) { var sw = hold * Math.exp(-d * d / 0.12) * 2.4; ax += -dy / d * sw / aspect; ay += dx / d * sw; }
+    o.vx += (ax - o.vx * 2.4) * dt; o.vy += (ay - o.vy * 2.4) * dt;
+    o.x += o.vx * dt; o.y += o.vy * dt;
+  }
+  for (i = blooms.length - 1; i >= 0; i--) { blooms[i].age += dt; if (blooms[i].age > 9) blooms.splice(i, 1); }
+  for (i = ripples.length - 1; i >= 0; i--) { ripples[i].age += dt; if (ripples[i].age > 2.5) ripples.splice(i, 1); }
+  if (time - AU.lastPacket > 0.5) for (var b = 0; b < 16; b++) AU.bands[b] *= Math.exp(-3 * dt);
+  AU.beat *= Math.exp(-4 * dt);
+  simStep(dt);
+}
+
+function render(){
+  if (!gl) return;
+  frameNo++;
+  gl.useProgram(PC.p); setCommon(PC); var u = PC.u;
+  bindTex(0, SIM.S[0].t); gl.uniform1i(u.ST, 0); bindTex(1, SIM.V[0].t); gl.uniform1i(u.VT, 1);
+  gl.uniform2f(u.R, W, H); gl.uniform1f(u.DISP, 0.17 * (0.4 + P.smear / 100 * 0.8)); gl.uniform4fv(u.RP, ripplesArr());
+  gl.uniform2f(u.CUR, eff.x, 1 - eff.y); gl.uniform1f(u.CA, time - ptr.t < 6 && ptr.x >= 0 ? 1 : 0.3);
+  gl.uniform1f(u.GRAIN, P.grain / 100); gl.uniform1f(u.ICON, P.iconShade / 100 * 0.8); gl.uniform1f(u.FR, frameNo); gl.uniform1f(u.GEL, P.gel / 100); gl.uniform1f(u.IRI, P.iridescence / 100 * 0.6); gl.uniform2f(u.SSR, SIM.sw, SIM.sh);
+  drawTo(null, W, H, PC);
+}
+
+var raf = 0, lastTs = 0, manual = false, fpsN = 0, fpsT = 0, fpsVal = 0, diagT = 0;
+function frame(ts){
+  raf = requestAnimationFrame(frame);
+  var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60; lastTs = ts;
+  update(dt); render();
+  fpsN++; fpsT += dt;
+  if (fpsT > 2) { fpsVal = fpsN / fpsT; fpsN = 0; fpsT = 0; if (fpsVal < 40 && autoLevel < QS.length - 1) { autoLevel++; resize(); } }
+  if (P.diag && time - diagT > 0.5) { diagT = time; diagEl.textContent =
+    'audio: ' + (AU.packets ? AU.packets + ' packets, peak ' + AU.max.toFixed(2) : 'NEVER ARRIVED') +
+    '\ntrack: ' + (track.title ? track.title + ' - ' + track.artist + '   cover: ' + (track.cover ? 'yes' : 'no') : 'none') +
+    '\nfps: ' + fpsVal.toFixed(0) + '  render scale: ' + scale.toFixed(2) + '  sim: ' + SIM.w + 'x' + SIM.h +
+    '\nerrors: ' + (window.__errs.length ? window.__errs.join(' | ') : 'none'); }
+}
+function start(){ if (!raf) { lastTs = 0; raf = requestAnimationFrame(frame); } }
+function stop(){ if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+window.livelyWallpaperPlaybackChanged = function (d) {
+  var s = typeof d === 'string' ? JSON.parse(d) : d;
+  if (s && s.IsPaused) stop(); else if (!manual) start();
+};
+window.__scene = {
+  stop: function(){ manual = true; stop(); },
+  start: function(){ manual = false; start(); },
+  step: function(dt, n){ for (var i = 0; i < n; i++) update(dt); render(); },
+  pointer: function(x, y){ ptr.x = x; ptr.y = y; ptr.t = time; },
+  click: function(x, y){ press(x, y); release(); }
+};
+start();
+})();
+</script>
+</body>
+</html>

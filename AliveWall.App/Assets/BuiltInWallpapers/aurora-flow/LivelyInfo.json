@@ -1,0 +1,12 @@
+{
+  "AppVersion": "1.0.0",
+  "Id": "builtin-aurora-flow",
+  "Title": "Aurora Flow",
+  "Desc": "Smooth GPU WebGL aurora borealis curtains with cursor parallax and starfield.",
+  "Author": "Alive Tech Group",
+  "License": "MIT",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--audio",
+  "AccentHex": "#3CE0C4"
+}

@@ -1,0 +1,221 @@
+{
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "shape": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Spheres",
+      "Rounded cubes",
+      "Pills",
+      "Donuts",
+      "Gems",
+      "Coins",
+      "Stars",
+      "Hearts",
+      "Mix of all shapes"
+    ],
+    "text": "Shape",
+    "help": "The shape of every object. Mix gives each shape in all three colours."
+  },
+  "style": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Glossy",
+      "Matte",
+      "Chrome",
+      "Glass",
+      "Pearl"
+    ],
+    "text": "Material",
+    "help": "How the objects are made: shiny plastic, soft matte, mirror chrome, coloured glass or pearly."
+  },
+  "accent": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Red",
+      "Yellow",
+      "Aqua green",
+      "Blue"
+    ],
+    "text": "Accent colour",
+    "help": "The colour of one sphere in three. Clicking the desktop also cycles it (this menu won't update when you click)."
+  },
+  "rimFollows": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Rim light follows the accent",
+    "help": "Off: the glowing rim on the sphere edges stays orange-red whatever the accent."
+  },
+  "bgPreset": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Light grey",
+      "White",
+      "Sand",
+      "Sage",
+      "Mist blue",
+      "Graphite",
+      "Midnight",
+      "Custom (use the colour below)"
+    ],
+    "text": "Background",
+    "help": "Pick Custom to use your own colour from the picker below."
+  },
+  "background": {
+    "type": "color",
+    "value": "#e9e9eb",
+    "text": "Custom background colour",
+    "help": "Only used when Background is set to Custom."
+  },
+  "gloss": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reflections",
+    "help": "How strongly the spheres mirror each other and the studio light."
+  },
+  "shadows": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Contact shadows",
+    "help": "Soft darkening where spheres touch."
+  },
+  "bleed": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Colour bleeding",
+    "help": "How much each sphere tints its neighbours with its own colour."
+  },
+  "zoom": {
+    "type": "slider",
+    "value": 100,
+    "min": 60,
+    "max": 140,
+    "step": 1,
+    "text": "Cluster size"
+  },
+  "count": {
+    "type": "slider",
+    "value": 42,
+    "min": 15,
+    "max": 48,
+    "step": 3,
+    "text": "Number of spheres",
+    "help": "Always a multiple of three: equal parts dark grey, white and accent."
+  },
+  "labelMotion": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "pull": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Pull to centre",
+    "help": "Strength of the invisible spring that packs the spheres together."
+  },
+  "heaviness": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Heaviness",
+    "help": "Higher = more damped, calmer motion. Lower = floatier, more bouncing."
+  },
+  "softness": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Rubberiness",
+    "help": "How much the spheres squash into each other when packed."
+  },
+  "spin": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Spin",
+    "help": "How much the objects roll and tumble when they touch or drift. Invisible on plain spheres."
+  },
+  "mouse": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Cursor pushes the spheres",
+    "help": "Needs Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "cursorSize": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor size",
+    "help": "Size of the invisible sphere that follows the cursor."
+  },
+  "clickCycle": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Click to change the accent colour"
+  },
+  "idleDrift": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Idle drift",
+    "help": "How much the cluster keeps drifting and turning on its own while the mouse rests."
+  },
+  "labelPerformance": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Auto",
+      "High (4x anti-aliasing)",
+      "Medium (2x anti-aliasing)",
+      "Low (no anti-aliasing)",
+      "Very low (75% resolution)"
+    ],
+    "text": "Quality",
+    "help": "Auto lowers the quality by itself if the frame rate drops below 40 fps."
+  },
+  "fps": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "60 fps",
+      "30 fps (saves battery)"
+    ],
+    "text": "Frame rate"
+  },
+  "diagnostics": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Frame rate, quality level and errors, drawn on the wallpaper."
+  }
+}

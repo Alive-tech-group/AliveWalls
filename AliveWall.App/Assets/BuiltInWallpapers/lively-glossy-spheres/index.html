@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossy Spheres</title>
+<script>
+  // Registered before anything else: even an error that kills the rest stays visible.
+  window.__errors = [];
+  window.addEventListener('error', function (e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    window.__errors.push(msg);
+    var bar = document.getElementById('errbar');
+    if (bar) { bar.textContent = 'Error: ' + msg; bar.style.display = 'block'; }
+  });
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e9eb; }
+  canvas#gl { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #diag { position: fixed; right: 14px; top: 14px; padding: 10px 12px; font: 12px/1.45 ui-monospace, Consolas, monospace;
+          color: #222; background: rgba(255,255,255,.82); border-radius: 6px; white-space: pre; display: none; pointer-events: none; z-index: 5; }
+  #errbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px 12px; font: 12px ui-monospace, Consolas, monospace;
+            color: #fff; background: #c0201a; display: none; z-index: 6; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+#define MAXS 48
+uniform vec2  uRes;
+uniform float uCamZ, uTanF;
+uniform vec4  uS[MAXS];      // centre + bounding radius
+uniform vec4  uQ[MAXS];      // orientation quaternion
+uniform int   uN;
+uniform float uShape;        // 0 sphere, 1 cube, 2 pill, 3 donut, 4 gem, 5 coin, 6 star, 7 heart, 8 mix
+uniform vec4  uBound;
+uniform vec3  uDark, uWhite, uAcc, uRing, uRingDir, uBg, uBgOut, uAmb;
+uniform float uStyle;        // 0 glossy, 1 matte, 2 chrome, 3 glass, 4 pearl
+uniform float uGloss, uBleed, uAo, uTime;
+
+const vec3 L = vec3(0.1414, 0.9899, 0.0);   // soft key light from above
+
+vec3 albedo(float i) { float m = mod(i, 3.0); return m < 0.5 ? uDark : (m < 1.5 ? uWhite : uAcc); }
+float spec0(float i)  { float m = mod(i, 3.0); return m < 0.5 ? 0.09 : (m < 1.5 ? 0.05 : 0.07); }
+float metal(float i)  { float m = mod(i, 3.0); return m < 0.5 ? 0.45 : (m < 1.5 ? 0.12 : 0.28); }
+
+// Studio environment: light grey room, a white softbox overhead, a ring of accent light behind and to the side.
+vec3 env(vec3 d) {
+  vec3 c = uBg * 0.9;
+  c += vec3(3.2) * smoothstep(0.62, 0.93, d.y);
+  c += vec3(0.35) * smoothstep(0.1, 0.9, d.z);                  // camera-side fill
+  float a = dot(d, uRingDir);
+  c += uRing * 3.6 * exp(-pow((a - 0.83) / 0.085, 2.0));
+  c *= mix(0.6, 1.0, smoothstep(-0.7, 0.15, d.y));
+  return c;
+}
+
+vec3 irradiance(vec3 n, float sh, float ao) {
+  vec3 amb  = mix(uAmb * 0.5, uAmb * 1.2, n.y * 0.5 + 0.5);
+  vec3 ring = uRing * 1.1 * pow(max(dot(n, uRingDir), 0.0), 2.0);
+  vec3 key  = vec3(0.95) * max(dot(n, L), 0.0) * sh;
+  return (amb + ring) * ao + key * (0.35 + 0.65 * ao);
+}
+
+bool hitBound(vec3 ro, vec3 rd) {
+  vec3 oc = ro - uBound.xyz; float b = dot(oc, rd);
+  return b * b - dot(oc, oc) + uBound.w * uBound.w > 0.0;
+}
+
+float shapeOf(float i) { return uShape > 7.5 ? mod(floor(i / 3.0), 8.0) : uShape; }
+// How much of its bounding sphere each shape fills: used for shadows, occlusion and reflections.
+float fillOf(float sh) {
+  return sh < 0.5 ? 1.0 : (sh < 1.5 ? 0.92 : (sh < 2.5 ? 0.8 : (sh < 3.5 ? 0.82 : (sh < 4.5 ? 0.78 : (sh < 5.5 ? 0.8 : (sh < 6.5 ? 0.72 : 0.8))))));
+}
+float sdStar5(vec2 p, float r, float rf) {
+  const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+  const vec2 k2 = vec2(-0.809016994375, -0.587785252292);
+  p.x = abs(p.x);
+  p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+  p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+  p.x = abs(p.x);
+  p.y -= r;
+  vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+  float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return length(p - vec2(0.25, 0.75)) - 0.35355;
+  vec2 a = p - vec2(0.0, 1.0), b = p - 0.5 * max(p.x + p.y, 0.0);
+  return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
+}
+// A flat 2D shape pushed out to thickness 2h and puffed up by radius r.
+float puff(vec3 p, float d2, float h, float r) {
+  vec2 w = vec2(d2 + r, abs(p.z) - h);
+  return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - r;
+}
+vec3 qrot(vec4 q, vec3 v)  { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 qinv(vec4 q, vec3 v)  { return v + 2.0 * cross(-q.xyz, cross(-q.xyz, v) + q.w * v); }
+
+// Signed distance of each shape, in its own frame, scaled to fit inside a sphere of radius R.
+float sdShape(vec3 p, float sh, float R) {
+  if (sh < 0.5) return length(p) - R;
+  if (sh < 1.5) { float r = 0.17 * R; vec3 q = abs(p) - vec3(0.64 * R) + r;              // rounded cube
+                  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
+  if (sh < 2.5) { p.y -= clamp(p.y, -0.5 * R, 0.5 * R); return length(p) - 0.47 * R; }   // pill
+  if (sh < 3.5) { vec2 q = vec2(length(p.xz) - 0.62 * R, p.y); return length(q) - 0.34 * R; } // donut
+  if (sh < 4.5) { vec3 a = abs(p); return (a.x + a.y + a.z - 0.84 * R) * 0.57735 - 0.12 * R; } // gem
+  if (sh < 5.5) { vec2 d = vec2(length(p.xz) - 0.66 * R, abs(p.y) - 0.18 * R);              // coin
+                  return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - 0.2 * R; }
+  if (sh < 6.5) return puff(p, sdStar5(p.xy, 0.93 * R, 0.55), 0.13 * R, 0.18 * R);            // star
+  float S = 1.25 * R;                                                                         // heart
+  return puff(p, sdHeart(p.xy / S + vec2(0.0, 0.56)) * S, 0.12 * R, 0.22 * R);
+}
+
+float trace(vec3 ro, vec3 rd, float skip, out vec4 hs, out vec4 hq, out float hi) {
+  float tmin = 1e9; hi = -1.0; hs = vec4(0.0); hq = vec4(0.0, 0.0, 0.0, 1.0);
+  for (int i = 0; i < MAXS; i++) {
+    if (i >= uN) break;
+    if (float(i) == skip) continue;
+    vec4 s = uS[i];
+    vec3 oc = ro - s.xyz; float b = dot(oc, rd);
+    float h = b * b - dot(oc, oc) + s.w * s.w;
+    if (h <= 0.0) continue;
+    h = sqrt(h);
+    float t0 = max(-b - h, 0.0), t1 = min(-b + h, tmin);
+    if (t1 < 1e-4 || t0 >= tmin) continue;
+    float sh = shapeOf(float(i));
+    if (sh < 0.5) { if (t0 > 1e-4) { tmin = t0; hs = s; hq = uQ[i]; hi = float(i); } continue; }
+    vec4 q = uQ[i];
+    vec3 lo = qinv(q, ro + rd * t0 - s.xyz), ld = qinv(q, rd);
+    float t = 0.0, eps = 0.0015 * s.w;
+    for (int k = 0; k < 40; k++) {
+      float d = sdShape(lo + ld * t, sh, s.w);
+      if (d < eps) { tmin = t0 + t; hs = s; hq = q; hi = float(i); break; }
+      t += d;
+      if (t0 + t > t1) break;
+    }
+  }
+  return tmin;
+}
+
+vec3 normalAt(vec3 p, vec4 s, vec4 q, float sh) {
+  if (sh < 0.5) return normalize(p - s.xyz);
+  vec3 lp = qinv(q, p - s.xyz);
+  vec2 e = vec2(0.0015 * s.w, -0.0015 * s.w);
+  vec3 g = e.xyy * sdShape(lp + e.xyy, sh, s.w) + e.yyx * sdShape(lp + e.yyx, sh, s.w)
+         + e.yxy * sdShape(lp + e.yxy, sh, s.w) + e.xxx * sdShape(lp + e.xxx, sh, s.w);
+  return normalize(qrot(q, g));
+}
+
+// Horizon-clipped analytic occlusion of a sphere seen from a surface point (smooth up to contact).
+float sphOcc(vec3 pos, vec3 nor, vec4 sph) {
+  vec3 di = sph.xyz - pos;
+  float l = length(di);
+  float nl = dot(nor, di / l);
+  float h = max(l / sph.w, 1.001);
+  float h2 = h * h;
+  if (h > 3.0) return max(nl, 0.0) / h2;   // far away: horizon clipping is invisible, skip the acos/atan
+
+  float k2 = 1.0 - h2 * nl * nl;
+  float res = max(0.0, nl) / h2;
+  if (k2 > 0.001) {
+    res = nl * acos(clamp(-nl * sqrt((h2 - 1.0) / max(1.0 - nl * nl, 1e-4)), -1.0, 1.0)) - sqrt(k2 * (h2 - 1.0));
+    res = res / h2 + atan(sqrt(k2 / (h2 - 1.0)));
+    res /= 3.141593;
+  }
+  return max(res, 0.0);
+}
+
+// Glossy look-up of the neighbours along a widening cone, so they blur with distance.
+// Returns their colour and how much of the cone they cover.
+vec4 coneTrace(vec3 p, vec3 dir, float self, float spreadK) {
+  float trans = 1.0, wsum = 0.0; vec3 csum = vec3(0.0);
+  for (int i = 0; i < MAXS; i++) {
+    if (i >= uN) break;
+    if (float(i) == self) continue;
+    vec4 s = uS[i]; s.w *= fillOf(shapeOf(float(i)));
+    vec3 oc = s.xyz - p; float tc = dot(oc, dir);
+    if (tc <= 0.0) continue;
+    float dca = length(oc - dir * tc);
+    float spread = (0.05 + 0.13 * tc) * spreadK;
+    float cov = 1.0 - smoothstep(s.w - spread, s.w + spread, dca);
+    if (cov <= 0.0) continue;
+    vec3 n2 = normalize(dir * (tc - sqrt(max(s.w * s.w - dca * dca, 0.0))) - oc);
+    vec3 c2 = albedo(float(i)) * irradiance(n2, 1.0, 0.7) + env(reflect(dir, n2)) * spec0(float(i)) * 1.2;
+    float w = cov / ((tc + 0.4) * (tc + 0.4));
+    csum += c2 * w; wsum += w; trans *= 1.0 - cov;
+  }
+  return wsum > 0.0 ? vec4(csum / wsum * 0.9, 1.0 - trans) : vec4(0.0);
+}
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+
+vec3 shadeHit(vec3 ro, vec3 rd, float t, vec4 hs, vec4 hq, float hi) {
+  vec3 p = ro + rd * t;
+  vec3 n = normalAt(p, hs, hq, shapeOf(hi));
+  vec3 alb = albedo(hi);
+
+  // Analytic sphere occlusion, colour bleeding and soft shadow from every neighbour.
+  float occ = 0.0, sh = 1.0; vec3 bl = vec3(0.0);
+  for (int i = 0; i < MAXS; i++) {
+    if (i >= uN) break;
+    if (float(i) == hi) continue;
+    vec4 s = uS[i]; s.w *= fillOf(shapeOf(float(i)));
+    vec3 r = s.xyz - p; float l2 = dot(r, r); float l = sqrt(l2);
+    float o = l < s.w * 6.0 ? sphOcc(p, n, s) : 0.0;
+    occ += o; bl += albedo(float(i)) * o;
+    vec3 oc = -r; float b = dot(oc, L);
+    float h = b * b - dot(oc, oc) + s.w * s.w;
+    if (b < 0.0) sh = min(sh, smoothstep(0.0, 1.0, h * 0.28 / b));
+  }
+  sh = mix(1.0, sh, 0.55);
+  float ao = clamp(1.0 - occ * uAo, 0.0, 1.0);
+  ao = ao * ao * (3.0 - 2.0 * ao);
+
+  vec3 diff = alb * irradiance(n, sh, ao) + alb * bl * uBleed * (0.55 + 0.45 * ao);
+
+  // Material styles share the lighting; they differ in how they split reflection, diffuse and transmission.
+  float st = uStyle, mat = mod(hi, 3.0);
+  float cosv = clamp(dot(-rd, n), 0.0, 1.0);
+  float f0 = spec0(hi); float m = metal(hi);
+  float spreadK = st < 0.5 ? 1.0 : (st < 1.5 ? 2.6 : (st < 2.5 ? 0.45 : (st < 3.5 ? 0.6 : 1.8)));
+  vec3 rr = reflect(rd, n);
+  vec3 rc = env(rr) * mix(1.0, ao, 0.65) * mix(1.0, sh, 0.5 * smoothstep(0.3, 0.9, rr.y));
+  vec4 cr = coneTrace(p, rr, hi, spreadK);
+  rc = mix(rc, cr.rgb, cr.a);
+  vec3 col; float rimK = 1.0;
+  if (st < 0.5 || st > 3.5) {                       // glossy / pearl
+    vec3 F = mix(vec3(f0), alb * 0.6 + 0.4 * f0, m * 0.5);
+    F = F + (vec3(0.32) - F) * pow(1.0 - cosv, 4.0);
+    if (st > 3.5) {                                 // pearl: lighter nacre, rainbow sheen towards the edges
+      vec3 iri = 0.5 + 0.5 * cos(6.2832 * (cosv * 1.6 + vec3(0.0, 0.33, 0.67)));
+      diff = mix(diff, diff * 0.6 + uAmb * 0.5 * ao, 0.35) * mix(vec3(1.0), 0.6 + 0.8 * iri, 0.55 * (1.0 - cosv));
+      diff += iri * pow(1.0 - cosv, 1.6) * 0.35 * uAmb * (0.3 + 0.7 * ao);
+      F *= 0.6;
+    }
+    col = diff * (1.0 - m * 0.6) * (1.0 - F) + rc * F * uGloss;
+  } else if (st < 1.5) {                            // matte
+    // matte: chalky clay, lifted darks, broad soft wrap light, no mirror reflections
+    diff = alb * irradiance(n, mix(1.0, sh, 0.7), ao) * 1.08 + uAmb * 0.05 * ao + alb * bl * uBleed * 0.8;
+    col = diff + env(rr) * 0.015 * ao;
+    rimK = 0.3;
+  } else if (st < 2.5) {                            // chrome
+    vec3 tint = mat < 0.5 ? vec3(0.2) : (mat < 1.5 ? vec3(0.9) : mix(alb, vec3(1.0), 0.1));
+    vec3 F = tint + (1.0 - tint) * pow(1.0 - cosv, 5.0);
+    col = rc * F * (0.6 + 0.4 * uGloss) + diff * 0.04;
+    rimK = 0.75;
+  } else {                                          // glass
+    vec3 td = refract(rd, n, 0.67);
+    vec3 tc = env(td);
+    vec4 ct = coneTrace(p, td, hi, 0.8);
+    tc = mix(tc, ct.rgb, ct.a);
+    vec3 tint = mat < 0.5 ? vec3(0.32) : (mat < 1.5 ? vec3(0.97) : mix(alb, vec3(1.0), 0.18));
+    tint = pow(tint, vec3(0.6 + 1.2 * cosv));      // thicker through the middle
+    float Fs = 0.04 + 0.6 * pow(1.0 - cosv, 4.0);
+    col = tc * tint * (1.0 - Fs) + rc * Fs * (0.5 + 0.5 * uGloss) * 1.3 + diff * 0.05;
+    rimK = 0.7;
+  }
+  // Rim from the ring light, wrapping round the edges that face it.
+  vec3 side = normalize(vec3(uRingDir.xy, 0.25));
+  float rim = pow(1.0 - cosv, 2.2) * smoothstep(-0.15, 0.75, dot(n, side));
+  col += uRing * rim * 3.4 * rimK * (0.2 + 0.8 * ao) * mix(1.0, 0.65, m);
+  return pow(aces(col * 0.95), vec3(1.0 / 2.2));
+}
+
+vec3 shadePix(vec3 ro, vec3 rd) {
+  if (!hitBound(ro, rd)) return uBgOut;
+  vec4 hs, hq; float hi;
+  float t = trace(ro, rd, -1.0, hs, hq, hi);
+  if (hi < 0.0) return uBgOut;
+  return shadeHit(ro, rd, t, hs, hq, hi);
+}
+
+vec3 rayDir(vec2 fc) {
+  vec2 q = (fc - 0.5 * uRes) / uRes.y * 2.0 * uTanF;
+  return normalize(vec3(q, -1.0));
+}
+
+vec2 aaOff(int k) {
+  if (k == 0) return vec2( 0.125,  0.375);
+  if (k == 1) return vec2(-0.375,  0.125);
+  if (k == 2) return vec2( 0.375, -0.125);
+  return vec2(-0.125, -0.375);
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
+
+void main() {
+  vec2 fc = gl_FragCoord.xy;
+  vec3 ro = vec3(0.0, 0.0, uCamZ);
+  vec3 col;
+  // One ray per pixel. Its hit is shaded directly, never traced twice.
+  vec3 rd = rayDir(fc);
+  vec4 hs, hq; float hi = -1.0, t = 0.0;
+  if (hitBound(ro, rd)) t = trace(ro, rd, -1.0, hs, hq, hi);
+#if SAMPLES > 1
+  // Edge-only AA: the 2x2 pixel quad compares object ids for free (derivatives),
+  // so only pixels on a silhouette pay for the extra sub-samples.
+  if (fwidth(hi) > 0.0) {
+    col = vec3(0.0);
+    for (int k = 0; k < SAMPLES; k++) col += shadePix(ro, rayDir(fc + aaOff(k)));
+    col /= float(SAMPLES);
+  } else
+#endif
+  col = hi < 0.0 ? uBgOut : shadeHit(ro, rd, t, hs, hq, hi);
+  col += (hash(fc) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- settings (keys match LivelyProperties.json) ----------
+  var ACCENTS = ['#ff2a1f', '#ffc21a', '#16d6a4', '#2d6bff'];
+  var cfg = {
+    shape: 0, style: 0, spin: 50, accent: 0, rimFollows: true, bgPreset: 0, background: '#e9e9eb',
+    gloss: 60, bleed: 60, shadows: 60, zoom: 100, count: 42,
+    pull: 50, heaviness: 60, softness: 50,
+    mouse: true, cursorSize: 40, idleDrift: 50, clickCycle: true,
+    quality: 0, fps: 0, diagnostics: false
+  };
+  var BGS = ['#e9e9eb', '#f7f7f6', '#e6dfd3', '#d8dfd7', '#d9dde6', '#2a2b2f', '#101521'];
+  function bgHex() { return cfg.bgPreset < BGS.length ? BGS[cfg.bgPreset] : cfg.background; }
+  var MAXS = 48, TANF = Math.tan(15 * Math.PI / 180);
+
+  // ---------- helpers ----------
+  function normHex(v) {
+    v = String(v || '').trim();
+    if (v[0] !== '#') v = '#' + v;
+    if (v.length === 9) v = '#' + v.slice(3);        // #AARRGGBB -> #RRGGBB
+    return /^#[0-9a-fA-F]{6}$/.test(v) ? v : '#e9e9eb';
+  }
+  function hexRGB(h) { h = normHex(h); return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255]; }
+  function toLin(c) { return c.map(function (x) { return Math.pow(x, 2.2); }); }
+  function mix3(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  var seed = 1337;
+  function rand() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+  // ---------- GL ----------
+  var canvas = document.getElementById('gl');
+  var gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+  if (!gl) { window.__errors.push('WebGL not available'); throw new Error('WebGL not available'); }
+  // Edge-only AA needs derivatives; without them every level renders with one sample.
+  var hasDeriv = !!gl.getExtension('OES_standard_derivatives');
+
+  var vsSrc = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+  var fsSrc = document.getElementById('fs').textContent;
+  var prog = null, U = {}, progs = {};
+
+  function compile(type, src) {
+    var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  }
+  // Every variant is compiled once and kept, so a quality change never stalls a frame on a recompile.
+  function getProgram(samples) {
+    if (!hasDeriv) samples = 1;
+    if (progs[samples]) return progs[samples];
+    var p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, (samples > 1 ? '#extension GL_OES_standard_derivatives : enable\n' : '') + '#define SAMPLES ' + samples + '\n' + fsSrc));
+    gl.bindAttribLocation(p, 0, 'a');
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+    var u = {};
+    ['uRes', 'uCamZ', 'uTanF', 'uS', 'uQ', 'uShape', 'uN', 'uBound', 'uDark', 'uWhite', 'uAcc', 'uRing', 'uRingDir', 'uBg', 'uBgOut', 'uAmb', 'uStyle',
+     'uGloss', 'uBleed', 'uAo', 'uTime'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    return (progs[samples] = { p: p, u: u });
+  }
+  function buildProgram(samples) {
+    var e = getProgram(samples);
+    if (prog === e.p) return;
+    prog = e.p; U = e.u;
+    gl.useProgram(prog);
+  }
+  var buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  // Quality levels: [AA samples, resolution scale]
+  var LEVELS = [[4, 1], [2, 1], [1, 1], [1, 0.75], [1, 0.6], [1, 0.5]];
+  var level = 0, autoQ = true, autoFps30 = false;
+  var W = 1, H = 1, CW = 1, CH = 1;
+  function resize() {
+    W = window.innerWidth || 1; H = window.innerHeight || 1;
+    // Never above one pixel per CSS pixel: with Windows display scaling a 4K screen would otherwise cost 2.25x.
+    var dpr = Math.min(window.devicePixelRatio || 1, 1);
+    var px = W * H * dpr * dpr, cap = 2560 * 1440;
+    if (px > cap) dpr *= Math.sqrt(cap / px);
+    var s = dpr * LEVELS[level][1];
+    CW = Math.max(1, Math.round(W * s)); CH = Math.max(1, Math.round(H * s));
+    canvas.width = CW; canvas.height = CH;
+    gl.viewport(0, 0, CW, CH);
+    buildProgram(LEVELS[level][0]);
+  }
+  function setLevel(l) { level = Math.max(0, Math.min(LEVELS.length - 1, l)); resize(); }
+
+  // ---------- physics ----------
+  var N = 0, P, V, R, RC, M, Q, AV;
+  // Share of the bounding sphere each shape fills (matches fillOf in the shader). Contacts use it.
+  var FILL = [1, 0.92, 0.8, 0.82, 0.78, 0.8, 0.72, 0.8];
+  function shapeOf(i) { return cfg.shape === 8 ? Math.floor(i / 3) % 8 : cfg.shape; }
+  function applyShape() { for (var i = 0; i < N; i++) RC[i] = R[i] * FILL[shapeOf(i)]; }
+  function buildSpheres(n) {
+    seed = 1337;
+    N = Math.max(3, Math.min(MAXS, n | 0));
+    P = new Float32Array(N * 3); V = new Float32Array(N * 3); R = new Float32Array(N); RC = new Float32Array(N); M = new Float32Array(N);
+    Q = new Float32Array(N * 4); AV = new Float32Array(N * 3);
+    for (var i = 0; i < N; i++) {
+      R[i] = 0.72 + 0.5 * Math.pow(rand(), 1.3);
+      M[i] = R[i] * R[i] * R[i];
+      var qx = rand() - 0.5, qy = rand() - 0.5, qz = rand() - 0.5, qw = rand() - 0.5, ql = Math.hypot(qx, qy, qz, qw);
+      Q[i * 4] = qx / ql; Q[i * 4 + 1] = qy / ql; Q[i * 4 + 2] = qz / ql; Q[i * 4 + 3] = qw / ql;
+      var th = rand() * Math.PI * 2, ph = Math.acos(2 * rand() - 1), rr = 4 + 5 * Math.cbrt(rand());
+      P[i * 3] = Math.sin(ph) * Math.cos(th) * rr * 1.4; P[i * 3 + 1] = Math.sin(ph) * Math.sin(th) * rr; P[i * 3 + 2] = Math.cos(ph) * rr;
+    }
+    applyShape();
+  }
+
+  var simT = 0;
+  var ptr = { x: 0, y: 0, has: false, lastMove: -1e9 };        // screen px
+  var cur = { x: 0, y: 0, z: 0, vx: 0, vy: 0, r: 0, init: false }; // world
+  var ghost = { active: false, t: 0, x: 0, y: 0, z: 0, dx: 0, dy: 0, r: 0, next: 6 };
+  var idleAmt = 0;
+  var accCol = ACCENTS[0], accFrom = hexRGB(ACCENTS[0]), accTo = accFrom, accT = 1, accNow = accFrom;
+
+  function camZ() { return 24 * 100 / Math.max(40, cfg.zoom); }
+  function screenToWorld(x, y) {
+    var z = camZ();
+    return [((x - W / 2) / H) * 2 * TANF * z, (-(y - H / 2) / H) * 2 * TANF * z];
+  }
+
+  function update(dt) {
+    simT += dt;
+    var kPull = 0.5 + cfg.pull / 100 * 3.0;
+    var damp = 0.9 + cfg.heaviness / 100 * 3.2;
+    var kc = 2200 - cfg.softness / 100 * 1800;
+    var cd = 2 * Math.sqrt(kc) * 0.4;
+    var idleSec = (simT - ptr.lastMove);
+    var idleTarget = idleSec > 5 ? 1 : 0;
+    idleAmt += (idleTarget - idleAmt) * (1 - Math.exp(-dt / 2.5));
+    var drift = cfg.idleDrift / 100 * (0.3 + 0.7 * idleAmt);
+
+    // Cursor sphere: follows the pointer smoothly, fades out when the mouse rests or leaves.
+    var wantR = (cfg.mouse && ptr.has && idleSec < 2.5) ? 0.8 + cfg.cursorSize / 100 * 3.2 : 0;
+    cur.r += (wantR - cur.r) * (1 - Math.exp(-dt * (wantR > cur.r ? 10 : 1.6)));
+    if (ptr.has) {
+      var w = screenToWorld(ptr.x, ptr.y);
+      if (!cur.init) { cur.x = w[0]; cur.y = w[1]; cur.init = true; }
+      var k = 1 - Math.exp(-dt * 18);
+      var nx = cur.x + (w[0] - cur.x) * k, ny = cur.y + (w[1] - cur.y) * k;
+      cur.vx = (nx - cur.x) / dt; cur.vy = (ny - cur.y) / dt; cur.x = nx; cur.y = ny;
+    } else { cur.vx = cur.vy = 0; }
+
+    // Ghost pusher: when idle, an invisible sphere drifts slowly through the cluster now and then.
+    if (!ghost.active) {
+      ghost.next -= dt * drift;
+      if (ghost.next <= 0) {
+        var a = rand() * Math.PI * 2;
+        ghost.active = true; ghost.t = 0;
+        ghost.dx = Math.cos(a); ghost.dy = Math.sin(a) * 0.7;
+        ghost.x = -ghost.dx * 11; ghost.y = -ghost.dy * 11 + (rand() - 0.5) * 3; ghost.z = (rand() - 0.5) * 2;
+      }
+    } else {
+      ghost.t += dt;
+      var sp = 1.9;
+      ghost.x += ghost.dx * sp * dt; ghost.y += ghost.dy * sp * dt;
+      ghost.r = 1.9 * Math.min(1, cfg.idleDrift / 50) * Math.sin(Math.min(1, ghost.t / 11.6) * Math.PI);
+      if (ghost.t > 11.6) { ghost.active = false; ghost.r = 0; ghost.next = 7 + rand() * 7; }
+    }
+
+    // Slowly wandering centre, gentle swirl and breathing.
+    var cx = drift * 0.6 * Math.sin(simT * 0.113), cy = drift * 0.4 * Math.sin(simT * 0.071 + 1.3), cz = drift * 0.5 * Math.sin(simT * 0.089 + 2.1);
+    var ax = 0.3 * Math.sin(simT * 0.05), ay = 1, az = 0.35 * Math.cos(simT * 0.037);
+    var al = Math.hypot(ax, ay, az); ax /= al; ay /= al; az /= al;
+    var swirl = 0.12 * drift * Math.sin(simT * 0.041 + 0.5);
+    var breathe = 1 + 0.12 * drift * Math.sin(simT * 0.29);
+
+    var fric = cfg.spin / 100 * 9;
+    var i, j, i3, j3;
+    for (i = 0; i < N; i++) {
+      i3 = i * 3;
+      var dx = P[i3] - cx, dy = P[i3 + 1] - cy, dz = P[i3 + 2] - cz;
+      var d = Math.hypot(dx, dy, dz) + 1e-6, f = kPull * breathe * Math.min(d, 7) / d;
+      V[i3] += (-dx * f + (ay * dz - az * dy) * swirl) * dt;
+      V[i3 + 1] += (-dy * f + (az * dx - ax * dz) * swirl) * dt;
+      V[i3 + 2] += (-dz * f * 1.15 + (ax * dy - ay * dx) * swirl) * dt;
+    }
+    // sphere-sphere: soft rubbery penalty with damping along the contact normal
+    for (i = 0; i < N; i++) {
+      i3 = i * 3;
+      for (j = i + 1; j < N; j++) {
+        j3 = j * 3;
+        var ex = P[j3] - P[i3], ey = P[j3 + 1] - P[i3 + 1], ez = P[j3 + 2] - P[i3 + 2];
+        var rs = RC[i] + RC[j], d2 = ex * ex + ey * ey + ez * ez;
+        if (d2 >= rs * rs) continue;
+        var dd = Math.sqrt(d2) + 1e-6; ex /= dd; ey /= dd; ez /= dd;
+        var rvx = V[j3] - V[i3], rvy = V[j3 + 1] - V[i3 + 1], rvz = V[j3 + 2] - V[i3 + 2];
+        var rel = rvx * ex + rvy * ey + rvz * ez;
+        if (fric > 0) {   // sliding contact rolls both bodies the same way
+          var tx = rvx - ex * rel, ty = rvy - ey * rel, tz = rvz - ez * rel;
+          var cx_ = ey * tz - ez * ty, cy_ = ez * tx - ex * tz, cz_ = ex * ty - ey * tx;
+          var fi = fric * dt / R[i], fj = fric * dt / R[j];
+          AV[i3] += cx_ * fi; AV[i3 + 1] += cy_ * fi; AV[i3 + 2] += cz_ * fi;
+          AV[j3] += cx_ * fj; AV[j3 + 1] += cy_ * fj; AV[j3 + 2] += cz_ * fj;
+        }
+        var fo = kc * (rs - dd) - cd * rel;
+        if (fo <= 0) continue;
+        var mi = M[i], mj = M[j], inv = fo * dt / (mi + mj) * 2;
+        var wi = inv * mj, wj = inv * mi;
+        V[i3] -= ex * wi; V[i3 + 1] -= ey * wi; V[i3 + 2] -= ez * wi;
+        V[j3] += ex * wj; V[j3 + 1] += ey * wj; V[j3 + 2] += ez * wj;
+      }
+    }
+    // kinematic pushers (cursor + ghost)
+    pushBy(cur.x, cur.y, 0, cur.vx * 0.6, cur.vy * 0.6, cur.r, Math.min(kc, 900) * 0.8, cd, dt);
+    if (ghost.active) pushBy(ghost.x, ghost.y, ghost.z, ghost.dx * 1.9, ghost.dy * 1.9, ghost.r, kc, cd, dt);
+
+    var dm = Math.exp(-damp * dt);
+    for (i = 0; i < N; i++) {
+      i3 = i * 3;
+      var sv = Math.hypot(V[i3], V[i3 + 1], V[i3 + 2]), cap = sv > 9 ? 9 / sv : 1;   // no sphere ever gets flung
+      V[i3] *= dm * cap; V[i3 + 1] *= dm * cap; V[i3 + 2] *= dm * cap;
+      P[i3] += V[i3] * dt; P[i3 + 1] += V[i3 + 1] * dt; P[i3 + 2] += V[i3 + 2] * dt;
+      // rotation: a slow idle tumble per body, damped, then integrate the quaternion
+      var sp = cfg.spin / 100 * drift * 0.25;
+      AV[i3] += Math.sin(simT * 0.21 + i * 1.7) * sp * dt; AV[i3 + 1] += Math.cos(simT * 0.17 + i * 2.3) * sp * dt; AV[i3 + 2] += Math.sin(simT * 0.13 + i) * sp * dt;
+      var wd = Math.exp(-1.6 * dt), wm = Math.hypot(AV[i3], AV[i3 + 1], AV[i3 + 2]), wc = wm > 3.5 ? 3.5 / wm : 1;
+      var wx = AV[i3] *= wd * wc, wy = AV[i3 + 1] *= wd * wc, wz = AV[i3 + 2] *= wd * wc;
+      var q4 = i * 4, qx = Q[q4], qy = Q[q4 + 1], qz = Q[q4 + 2], qw = Q[q4 + 3], hd = 0.5 * dt;
+      qx += hd * (wx * qw + wy * qz - wz * qy); qy += hd * (wy * qw + wz * qx - wx * qz);
+      qz += hd * (wz * qw + wx * qy - wy * qx); qw += hd * (-wx * Q[q4] - wy * Q[q4 + 1] - wz * Q[q4 + 2]);
+      var ql = Math.hypot(qx, qy, qz, qw); Q[q4] = qx / ql; Q[q4 + 1] = qy / ql; Q[q4 + 2] = qz / ql; Q[q4 + 3] = qw / ql;
+    }
+
+    // accent fade
+    if (accT < 1) { accT = Math.min(1, accT + dt / 1.1); var e = accT * accT * (3 - 2 * accT); accNow = mix3(accFrom, accTo, e); }
+  }
+
+  function pushBy(px, py, pz, vx, vy, r, k, cd, dt) {
+    if (r < 0.02) return;
+    for (var i = 0; i < N; i++) {
+      var i3 = i * 3;
+      var ex = P[i3] - px, ey = P[i3 + 1] - py, ez = P[i3 + 2] - pz;
+      var rs = RC[i] + r, d2 = ex * ex + ey * ey + ez * ez;
+      if (d2 >= rs * rs) continue;
+      var dd = Math.sqrt(d2) + 1e-6; ex /= dd; ey /= dd; ez /= dd;
+      var rel = (V[i3] - vx) * ex + (V[i3 + 1] - vy) * ey + V[i3 + 2] * ez;
+      var fo = k * (rs - dd) - cd * rel;
+      if (fo <= 0) continue;
+      var a = fo * dt / Math.max(0.5, M[i]);
+      V[i3] += ex * a; V[i3 + 1] += ey * a; V[i3 + 2] += ez * a;
+      var fr = cfg.spin / 100 * 6 * dt / R[i];
+      var tx = vx - V[i3], ty = vy - V[i3 + 1], tz = -V[i3 + 2];
+      AV[i3] += (ey * tz - ez * ty) * fr; AV[i3 + 1] += (ez * tx - ex * tz) * fr; AV[i3 + 2] += (ex * ty - ey * tx) * fr;
+    }
+  }
+
+  // ---------- render ----------
+  var sArr = new Float32Array(MAXS * 4), qArr = new Float32Array(MAXS * 4);
+  function render() {
+    var bx = 0, by = 0, bz = 0, i;
+    for (i = 0; i < N; i++) {
+      sArr[i * 4] = P[i * 3]; sArr[i * 4 + 1] = P[i * 3 + 1]; sArr[i * 4 + 2] = P[i * 3 + 2]; sArr[i * 4 + 3] = R[i];
+      bx += P[i * 3]; by += P[i * 3 + 1]; bz += P[i * 3 + 2];
+    }
+    bx /= N; by /= N; bz /= N;
+    var br = 0;
+    for (i = 0; i < N; i++) br = Math.max(br, Math.hypot(P[i * 3] - bx, P[i * 3 + 1] - by, P[i * 3 + 2] - bz) + R[i]);
+
+    var bg = hexRGB(bgHex());
+    var acc = toLin(accNow);
+    var ring = cfg.rimFollows ? mix3(acc, toLin([1, 0.42, 0.12]), accIsRed() ? 0.3 : 0.12) : toLin([1, 0.3, 0.1]);
+    gl.uniform2f(U.uRes, CW, CH);
+    gl.uniform1f(U.uCamZ, camZ());
+    gl.uniform1f(U.uTanF, TANF);
+    qArr.set(Q.subarray(0, N * 4));
+    gl.uniform4fv(U.uS, sArr);
+    gl.uniform4fv(U.uQ, qArr);
+    gl.uniform1f(U.uShape, cfg.shape);
+    gl.uniform1i(U.uN, N);
+    gl.uniform4f(U.uBound, bx, by, bz, br + 0.05);
+    gl.uniform3fv(U.uDark, toLin([0.22, 0.22, 0.235]));
+    gl.uniform3fv(U.uWhite, toLin([0.93, 0.93, 0.93]));
+    gl.uniform3fv(U.uAcc, acc);
+    gl.uniform3fv(U.uRing, ring);
+    var rd = [0.62, 0.2, -0.76], rl = Math.hypot(rd[0], rd[1], rd[2]);
+    gl.uniform3f(U.uRingDir, rd[0] / rl, rd[1] / rl, rd[2] / rl);
+    gl.uniform3fv(U.uBg, toLin(bg));
+    gl.uniform3fv(U.uBgOut, bg);
+    var bl = toLin(bg), am = [];                     // dark backgrounds still light the objects from a neutral studio
+    for (var c = 0; c < 3; c++) am.push(Math.max(bl[c], bl[c] + (0.72 - bl[c]) * 0.55));
+    gl.uniform3fv(U.uAmb, am);
+    gl.uniform1f(U.uStyle, cfg.style);
+    gl.uniform1f(U.uGloss, cfg.gloss / 100 * 1.5);
+    gl.uniform1f(U.uBleed, cfg.bleed / 100 * 1.6);
+    gl.uniform1f(U.uAo, cfg.shadows / 100 * 2.6);
+    gl.uniform1f(U.uTime, (simT * 0.37) % 10);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function accIsRed() { return accNow[0] > 0.8 && accNow[1] < 0.4 && accNow[2] < 0.4; }
+
+  function setAccent(idx, instant) {
+    cfg.accent = ((idx % ACCENTS.length) + ACCENTS.length) % ACCENTS.length;
+    accFrom = accNow; accTo = hexRGB(ACCENTS[cfg.accent]); accT = instant ? 1 : 0;
+    if (instant) accNow = accTo;
+  }
+
+  // ---------- loop ----------
+  var raf = 0, running = false, lastT = 0, acc = 0, STEP = 1 / 180;
+  var fpsN = 0, fpsT = 0, fps = 0, startT = performance.now(), lastFrame = 0;
+  var slowRuns = 0;
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    var cap30 = cfg.fps === 1 || autoFps30;
+    if (cap30 && now - lastFrame < 1000 / 31) return;
+    lastFrame = now;
+    var dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
+    acc += dt;
+    var n = 0;
+    while (acc >= STEP && n < 20) { update(STEP); acc -= STEP; n++; }
+    render();
+    fpsN++; fpsT += dt;
+    if (fpsT >= 1) {
+      fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
+      // Auto quality: two slow seconds in a row step down (two levels if far off). An uneven 45 fps
+      // judders more than a steady 30, so once resolution is at its floor the frame rate locks to 30.
+      var target = cap30 ? 27 : 52;
+      slowRuns = (autoQ && now - startT > 1500 && fps < target) ? slowRuns + 1 : 0;
+      if (slowRuns >= 2) {
+        slowRuns = 0;
+        if (level < LEVELS.length - 1) setLevel(level + (fps < target * 0.6 ? 2 : 1));
+        else if (!cap30) autoFps30 = true;
+        startT = now;
+      }
+    }
+    if (cfg.diagnostics) drawDiag();
+  }
+  function start() { if (running) return; running = true; lastT = performance.now(); raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+
+  // ---------- input ----------
+  function onMove(e) {
+    ptr.x = e.clientX; ptr.y = e.clientY; ptr.has = true; ptr.lastMove = simT;
+    hideHint();
+  }
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.addEventListener('pointermove', onMove, { passive: true });
+  document.addEventListener('mouseleave', function () { ptr.has = false; });
+  document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) ptr.has = false; });
+  var lastClick = 0;
+  function onDown(e) {
+    onMove(e);
+    var t = performance.now();
+    if (t - lastClick < 250) return;               // mousedown + pointerdown fire together
+    lastClick = t;
+    if (cfg.clickCycle) setAccent(cfg.accent + 1, false);
+  }
+  document.addEventListener('pointerdown', onDown, { passive: true });
+  document.addEventListener('mousedown', onDown, { passive: true });
+  window.addEventListener('resize', resize);
+  function hideHint() { if (window.__hideHint) window.__hideHint(); }
+
+  // ---------- Lively ----------
+  var propsSeen = 0;
+  window.livelyPropertyListener = function (name, val) {
+    propsSeen++;
+    switch (name) {
+      case 'accent': setAccent(val | 0, false); break;
+      case 'shape': cfg.shape = Math.max(0, Math.min(8, val | 0)); applyShape(); break;
+      case 'background': cfg.background = normHex(val); document.body.style.background = bgHex(); break;
+      case 'bgPreset': cfg.bgPreset = Math.max(0, Math.min(BGS.length, val | 0)); document.body.style.background = bgHex(); break;
+      case 'style': cfg.style = Math.max(0, Math.min(4, val | 0)); break;
+      case 'count':
+        cfg.count = Math.max(3, Math.min(MAXS, val | 0));
+        if (cfg.count !== N) { buildSpheres(cfg.count); for (var w = 0; w < 360; w++) update(STEP); }
+        break;
+      case 'quality':
+        cfg.quality = val | 0; autoQ = cfg.quality === 0; autoFps30 = false;
+        setLevel(autoQ ? 0 : [0, 0, 1, 2, 3][cfg.quality]); startT = performance.now(); break;
+      case 'fps': cfg.fps = val | 0; autoFps30 = false; startT = performance.now(); break;
+      case 'diagnostics': cfg.diagnostics = !!val; document.getElementById('diag').style.display = val ? 'block' : 'none'; break;
+      default:
+        if (name in cfg) cfg[name] = (typeof cfg[name] === 'boolean') ? !!val : Number(val);
+    }
+  };
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = typeof d === 'string' ? JSON.parse(d) : d;
+    livelyPaused = !!(s && s.IsPaused);
+    if (livelyPaused) stop(); else start();
+  };
+  var livelyPaused = false;
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (!livelyPaused) start(); });
+
+  function drawDiag() {
+    document.getElementById('diag').textContent =
+      'fps: ' + fps.toFixed(1) + (cfg.fps === 1 ? ' (cap 30)' : (autoFps30 ? ' (auto cap 30)' : '')) + '\n' +
+      'quality: ' + (autoQ ? 'auto' : 'manual') + ', level ' + level + ' (' + (hasDeriv ? LEVELS[level][0] : 1) + 'x edge AA, ' + CW + 'x' + CH + ')\n' +
+      'objects: ' + N + ', shape ' + ['sphere', 'cube', 'pill', 'donut', 'gem', 'coin', 'star', 'heart', 'mix'][cfg.shape] + '\n' +
+      'properties received: ' + propsSeen + '\n' +
+      'cursor: ' + (ptr.has ? Math.round(ptr.x) + ', ' + Math.round(ptr.y) : 'none') + '  idle ' + idleAmt.toFixed(2) + '\n' +
+      'errors: ' + (window.__errors.length ? window.__errors[window.__errors.length - 1] : 'none');
+  }
+
+  // ---------- test hook (fixed-step driving for verification and preview capture) ----------
+  window.__scene = {
+    stop: stop, start: start,
+    step: function (dt, n) { for (var i = 0; i < n; i++) { var k = Math.round(dt / STEP); for (var s = 0; s < k; s++) update(STEP); } render(); },
+    pointer: function (x, y) { if (x == null) { ptr.has = false; return; } ptr.x = x; ptr.y = y; ptr.has = true; ptr.lastMove = simT; },
+    click: function () { if (cfg.clickCycle) setAccent(cfg.accent + 1, false); },
+    level: function (l) { autoQ = false; setLevel(l); },
+    state: function () {
+      var ke = 0; for (var i = 0; i < N * 3; i++) ke += V[i] * V[i];
+      return { t: simT, level: level, N: N, kinetic: ke / N, cursorR: cur.r, idle: idleAmt, accent: cfg.accent };
+    }
+  };
+
+  buildSpheres(cfg.count);
+  getProgram(4); getProgram(2); getProgram(1);   // compile every quality variant up front
+  resize();
+  // settle before the first frame so the wallpaper never opens on an exploded cluster
+  for (var w = 0; w < 180 * 2; w++) update(STEP);
+  simT = 0; ptr.lastMove = -1e9;
+  start();
+})();
+</script>
+</body>
+</html>

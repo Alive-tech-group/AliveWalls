@@ -1,0 +1,103 @@
+{
+  "labelFlower": {
+    "type": "label",
+    "value": "Flower"
+  },
+  "species": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Rose",
+      "Tulip",
+      "Sunflower",
+      "Lotus"
+    ],
+    "text": "Flower",
+    "help": "The flower drawn on the desktop. Changing it lets the current one fade and the new one grow."
+  },
+  "charset": {
+    "type": "dropdown",
+    "value": 2,
+    "items": [
+      "Classic",
+      "Blocks",
+      "Letters",
+      "Binary"
+    ],
+    "text": "Characters",
+    "help": "The set of characters the picture is made from."
+  },
+  "scheme": {
+    "type": "dropdown",
+    "value": 2,
+    "items": [
+      "Terminal Green",
+      "Paper & Ink",
+      "Sakura on Black"
+    ],
+    "text": "Colours"
+  },
+  "glyph": {
+    "type": "slider",
+    "value": 14,
+    "min": 9,
+    "max": 24,
+    "step": 1,
+    "text": "Character size",
+    "help": "Smaller characters give more detail but cost more to draw."
+  },
+  "labelMotion": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "wind": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Wind",
+    "help": "How much the flower sways."
+  },
+  "scatter": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Scatter strength",
+    "help": "How far the letters fly when your cursor brushes them."
+  },
+  "labelMusic": {
+    "type": "label",
+    "value": "Music"
+  },
+  "reactivity": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How much the petals pulse with the music."
+  },
+  "beat": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat wave",
+    "help": "Strength of the wave of changing letters on every beat."
+  },
+  "labelOther": {
+    "type": "label",
+    "value": "Troubleshooting"
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Prints audio, frame rate and errors on the wallpaper."
+  }
+}

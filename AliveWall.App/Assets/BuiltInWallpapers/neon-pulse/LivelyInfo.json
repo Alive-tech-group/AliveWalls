@@ -1,0 +1,12 @@
+{
+  "AppVersion": "1.0.0",
+  "Id": "builtin-neon-pulse",
+  "Title": "Neon Pulse Audio",
+  "Desc": "Real-time audio spectrum visualizer with live Windows Now Playing track card.",
+  "Author": "Alive Tech Group",
+  "License": "MIT",
+  "Type": 2,
+  "FileName": "index.html",
+  "Arguments": "--audio --system-nowplaying",
+  "AccentHex": "#EC4899"
+}

@@ -1,0 +1,19 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Frame Tunnel",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "An endless corridor of staggered frames flying toward you, its vanishing point following your cursor.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-frame-tunnel"
+}

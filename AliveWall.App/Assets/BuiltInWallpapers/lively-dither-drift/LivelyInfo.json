@@ -1,0 +1,19 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Dither Drift",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A half-sunk sailboat in dithered water with birds coming and going on its forestay, from day to sunset to moonlit night; ripples follow your cursor.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-dither-drift"
+}

@@ -1,0 +1,9 @@
+# AliveWall Windows Official Releases Registry (Alive Tech Group • Mas_7er — https://t.me/mas_7er)
+# Repository: https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable
+# Format: version | sha256 | filename | download_url | notes
+# AliveWall strictly verifies BOTH installed AliveWall.exe AND downloaded AliveWall-Setup.exe against this file.
+
+1.0.0 | 35B5B15A63B2932F06850B296D8A18C70AC1DE047944D412FC76BC76B74D446E | AliveWall-Setup.exe | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Setup.exe | Initial Stable Release (Fluent Installer)
+1.0.0 | E869400BF8F11A44C51C4728F41826B493FB9C3BCDDEC1A6739C2F18F1853708 | AliveWall.exe | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Setup.exe | Initial Stable Release (Installed App Binary)
+1.0.1 | 26793C0915DAE441837ACDB4E16ACA3D5EAF5F4CE063EAD14B8A6E18DF7470B5 | AliveWall-Setup.exe | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Setup.exe | Dynamic Start Menu & Desktop shortcut icon accent sync (Fluent Installer)
+1.0.1 | B7E1699B5795E7526DB66FDD53B061BEBAD9D4B1FD45117252F3FC5536836E4B | AliveWall.exe | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Setup.exe | Dynamic Start Menu & Desktop shortcut icon accent sync (Installed App Binary)

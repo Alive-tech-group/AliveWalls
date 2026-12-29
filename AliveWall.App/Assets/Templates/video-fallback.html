@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AliveWall Video</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+</style>
+</head>
+<body>
+<video id="v" autoplay loop playsinline muted src="__VIDEO_SRC__"></video>
+<script>
+const v = document.getElementById('v');
+window.livelyWallpaperPlaybackChanged = (data) => {
+  try {
+    const obj = typeof data === 'string' ? JSON.parse(data) : data;
+    if (obj.IsPaused) v.pause();
+    else v.play().catch(() => {});
+  } catch {}
+};
+window.__ALIVE_SET_AUDIO__ = (muted, vol) => {
+  v.muted = !!muted;
+  v.volume = Math.max(0, Math.min(1, Number(vol) / 100));
+};
+window.__ALIVE_SET_VIDEO_STYLE__ = (adj) => {
+  if (!adj) return;
+  if (typeof adj.speed === 'number') v.playbackRate = Math.max(0.1, Math.min(4, adj.speed));
+  const b = 100 + (adj.brightness || 0);
+  const c = 100 + (adj.contrast || 0);
+  const s = 100 + (adj.saturation || 0);
+  const h = (adj.hue || 0) * 1.8;
+  v.style.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%) hue-rotate(${h}deg)`;
+  if (adj.fit) v.style.objectFit = adj.fit;
+};
+</script>
+</body>
+</html>

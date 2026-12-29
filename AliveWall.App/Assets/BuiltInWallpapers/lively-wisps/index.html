@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wisps</title>
+<script>
+window.__errs = [];
+window.addEventListener('error', function (e) {
+  window.__errs.push(String(e.message || e));
+  var b = document.getElementById('errbar');
+  if (b) { b.textContent = 'error: ' + window.__errs.join(' | '); b.style.display = 'block'; }
+});
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#diag{position:fixed;left:16px;bottom:16px;display:none;font:12px/1.45 ui-monospace,Consolas,monospace;color:#dfe6f0;background:rgba(20,20,24,.75);padding:8px 10px;white-space:pre;z-index:8;pointer-events:none;border-radius:4px}
+#errbar{position:fixed;left:0;right:0;bottom:0;background:#c0182b;color:#fff;font:12px/1.4 monospace;padding:4px 8px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+<script>
+(function(){
+'use strict';
+function mulberry(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+var PAL = [
+  { w:['#cfe6ff','#ffe2b0','#a8c8ff','#f2f6ff'], amb:'#7f9cc8' },
+  { w:['#ffcf8a','#ff8a5c','#ffe6c2','#ffb46a'], amb:'#c8743a' },
+  { w:['#d2b8ff','#9fd0ff','#ffc6ec','#efe4ff'], amb:'#8a6ad0' },
+  { w:['#9ff5d8','#8fd0ff','#d8b4ff','#eafff6'], amb:'#4fae9a' }
+];
+var P = { palette:0, count:40, glow:55, trails:60, haze:30, pull:60, react:60, beat:45, diag:false };
+
+var cv = document.getElementById('c'), cx = cv.getContext('2d');
+var bg = document.createElement('canvas'), bx = bg.getContext('2d');
+var diagEl = document.getElementById('diag');
+var W = 0, H = 0, dpr = 1, A = 1, S = 1;
+var FLOOR = 0.86;
+
+function hex(h){ h = String(h || '#000').replace('#',''); if (h.length === 8) h = h.slice(2); if (h.length === 3) h = h.split('').map(function(c){ return c+c; }).join('');
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)]; }
+function rgba(c, a){ return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(3) + ')'; }
+function mixc(a, b, t){ return [Math.round(a[0] + (b[0] - a[0])*t), Math.round(a[1] + (b[1] - a[1])*t), Math.round(a[2] + (b[2] - a[2])*t)]; }
+
+function buildBg(){
+  bg.width = cv.width; bg.height = cv.height;
+  bx.fillStyle = '#000'; bx.fillRect(0, 0, bg.width, bg.height);
+  var g = bx.createRadialGradient(bg.width*0.58, bg.height*0.62, 0, bg.width*0.58, bg.height*0.62, Math.max(bg.width, bg.height)*0.75);
+  g.addColorStop(0, 'rgba(10,11,16,1)'); g.addColorStop(0.55, 'rgba(4,4,7,1)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+  bx.globalAlpha = Math.min(1, P.haze/60); bx.fillStyle = g; bx.fillRect(0, 0, bg.width, bg.height); bx.globalAlpha = 1;
+}
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = Math.max(2, window.innerWidth); H = Math.max(2, window.innerHeight); A = W/H;
+  cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); S = H*dpr;
+  buildBg();
+}
+
+var T = 0, ptr = { x:-9, y:-9, last:-1e9, inside:false }, ptrA = 0;
+function onMove(e){ ptr.x = e.clientX/H; ptr.y = e.clientY/H; ptr.last = T; ptr.inside = true; }
+function onDown(e){ if (e.target && e.target.closest && e.target.closest('#pn')) return; doClick(e.clientX/H, e.clientY/H); }
+document.addEventListener('mousemove', onMove, { passive:true });
+document.addEventListener('pointermove', onMove, { passive:true });
+if (window.PointerEvent) document.addEventListener('pointerdown', onDown, { passive:true }); else document.addEventListener('mousedown', onDown, { passive:true });
+document.documentElement.addEventListener('mouseleave', function(){ ptr.inside = false; });
+
+var HN = 480, HDT = 1/40, hx = new Float32Array(HN), hy = new Float32Array(HN), hHead = 0, hFill = 0, hAcc = 0;
+var lead = { x:1, y:0.6 }, leadSpeed = 0;
+function wander(t){ return [A*(0.57 + 0.25*Math.sin(t*0.081) + 0.06*Math.sin(t*0.23 + 1.0)), 0.57 + 0.17*Math.sin(t*0.113 + 1.3) + 0.05*Math.sin(t*0.29)]; }
+function pushHist(){ hx[hHead] = lead.x; hy[hHead] = lead.y; hHead = (hHead + 1) % HN; if (hFill < HN) hFill++; }
+function histAt(ago){
+  if (hFill < 2) return [lead.x, lead.y];
+  var k = ago/HDT, i0 = Math.min(Math.floor(k), hFill - 2), f = Math.min(1, k - i0);
+  var a = (hHead - 1 - i0 + HN*2) % HN, b = (hHead - 2 - i0 + HN*2) % HN;
+  return [hx[a] + (hx[b] - hx[a])*f, hy[a] + (hy[b] - hy[a])*f];
+}
+function updateLead(dt){
+  var tx, ty;
+  if (ptrA > 0.5){ tx = ptr.x; ty = ptr.y; } else { var w = wander(T); tx = w[0]*(1 - ptrA) + ptr.x*ptrA; ty = w[1]*(1 - ptrA) + ptr.y*ptrA; }
+  var k = 1 - Math.exp(-dt*(ptrA > 0.5 ? 9 : 2));
+  var nx = lead.x + (tx - lead.x)*k, ny = lead.y + (ty - lead.y)*k;
+  leadSpeed += (Math.hypot(nx - lead.x, ny - lead.y)/dt - leadSpeed)*(1 - Math.exp(-dt*3));
+  lead.x = nx; lead.y = ny;
+  hAcc += dt; while (hAcc >= HDT){ pushHist(); hAcc -= HDT; }
+}
+
+var MAXW = 120, NW = 0, TL = 28, TDT = 1/45;
+var wpx = new Float32Array(MAXW), wpy = new Float32Array(MAXW), wvx = new Float32Array(MAXW), wvy = new Float32Array(MAXW);
+var lag = new Float32Array(MAXW), orR = new Float32Array(MAXW), orW = new Float32Array(MAXW), orP = new Float32Array(MAXW), wz = new Float32Array(MAXW);
+var wcol = new Uint8Array(MAXW), wsz = new Float32Array(MAXW), wph = new Float32Array(MAXW), wband = new Uint8Array(MAXW), wglow = new Float32Array(MAXW);
+var trX = new Float32Array(MAXW*TL), trY = new Float32Array(MAXW*TL), trHead = 0, trAcc = 0, trFill = 0;
+var scatterT = -99, waves = [];
+function setWisps(n){
+  n = Math.max(4, Math.min(MAXW, n|0));
+  var r = mulberry(4242);
+  for (var i=0;i<MAXW;i++){
+    var q = i/Math.max(1, n - 1);
+    lag[i] = 0.10 + q*3.4 + r()*0.4;
+    orR[i] = 0.02 + 0.085*Math.pow(r(), 1.2); orW[i] = (0.35 + r()*0.8)*(r() < 0.5 ? -1 : 1); orP[i] = r()*6.283;
+    wz[i] = 0.35 + 0.65*Math.pow(r(), 0.8);
+    wcol[i] = (r()*4)|0; wsz[i] = 0.75 + r()*0.5; wph[i] = r()*6.283; wband[i] = (r()*16)|0;
+    if (i >= NW){ var h = histAt(lag[i]); wpx[i] = h[0] + (r() - 0.5)*0.1; wpy[i] = h[1] + (r() - 0.5)*0.06; wvx[i] = wvy[i] = 0; wglow[i] = 0;
+      for (var t=0;t<TL;t++){ trX[i*TL + t] = wpx[i]; trY[i*TL + t] = wpy[i]; } }
+  }
+  NW = n;
+}
+function doClick(x, y){
+  scatterT = T;
+  var gust = x < A*0.5 ? 1 : -1;
+  for (var i=0;i<NW;i++){ var dx = wpx[i] - x, dy = wpy[i] - y, d = Math.hypot(dx, dy) + 1e-4, k = 0.8*Math.exp(-d/0.35);
+    wvx[i] += dx/d*k + gust*0.2*k; wvy[i] += dy/d*k - 0.12*k; wglow[i] = Math.max(wglow[i], 0.9*Math.exp(-d/0.3)); }
+}
+
+var aud = { packets:0, peak:0, gainPk:0.02, bands:new Float32Array(16), sm:new Float32Array(16), treble:0, hist:[], lastBeat:-1e9, beats:0, pulse:0, lastT:-1e9 };
+window.livelyAudioListener = function(arr){
+  if (!arr || !arr.length) return;
+  aud.packets++; aud.lastT = T;
+  var n = arr.length, pk = 0;
+  for (var b=0;b<16;b++){
+    var i0 = Math.floor(Math.pow(b/16, 1.9)*n), i1 = Math.max(i0+1, Math.floor(Math.pow((b+1)/16, 1.9)*n)), s = 0;
+    for (var i=i0;i<i1 && i<n;i++) s += +arr[i] || 0;
+    aud.bands[b] = s/(i1 - i0); if (aud.bands[b] > pk) pk = aud.bands[b];
+  }
+  aud.peak = pk; aud.gainPk = Math.max(aud.gainPk*0.995, pk, 0.02);
+  for (var c=0;c<16;c++){ var v = aud.bands[c]/aud.gainPk; aud.sm[c] += (v - aud.sm[c])*(v > aud.sm[c] ? 0.6 : 0.08); }
+  var tr = 0; for (var d=9;d<16;d++) tr += aud.sm[d]; aud.treble = tr/7;
+  var e = (+arr[0]||0) + (+arr[1]||0) + (+arr[2]||0);
+  aud.hist.push(e); if (aud.hist.length > 43) aud.hist.shift();
+  var avg = 0; for (var h=0;h<aud.hist.length;h++) avg += aud.hist[h]; avg /= aud.hist.length;
+  var now = performance.now();
+  if (aud.hist.length > 10 && e > avg*1.42 && e > 0.01 && now - aud.lastBeat > 190){ aud.lastBeat = now; aud.beats++; onBeat(); }
+};
+function onBeat(){ var k = P.beat/100; if (k <= 0) return; waves.push({ t0:T, k:k }); aud.pulse = Math.min(1, aud.pulse + 0.6*k); }
+
+var cam = { x:0, y:0 };
+function update(dt){
+  T += dt;
+  if (T - aud.lastT > 0.5){ for (var z=0;z<16;z++) aud.sm[z] *= 0.9; aud.treble *= 0.9; }
+  aud.pulse *= Math.exp(-dt*3);
+  var active = ptr.inside && (T - ptr.last < 6);
+  ptrA += ((active ? 1 : 0) - ptrA)*(1 - Math.exp(-dt*2.2));
+  updateLead(dt);
+  cam.x += ((lead.x - A*0.5)/A - cam.x)*(1 - Math.exp(-dt*1.5)); cam.y += ((lead.y - 0.5) - cam.y)*(1 - Math.exp(-dt*1.5));
+  var still = Math.max(0, 1 - leadSpeed/0.12);
+  var follow = 0.4 + 1.2*(P.pull/100);
+  var spring = 5.5*follow*Math.min(1, Math.max(0.05, (T - scatterT - 0.6)/1.6));
+  var damp = 2.6 + 1.2*follow, lagScale = 1 - 0.55*still;
+  for (var i=0;i<NW;i++){
+    var h = histAt(lag[i]*lagScale*(0.8 + 0.4*(1 - wz[i])));
+    var ang = T*orW[i]*(1 + still) + orP[i], rr = orR[i]*(0.6 + 1.4*still);
+    var tx = h[0] + Math.cos(ang)*rr*1.3 + 0.012*Math.sin(T*0.7 + wph[i]);
+    var ty = h[1] + Math.sin(ang)*rr*0.8 + 0.010*Math.sin(T*0.9 + wph[i]*1.7);
+    var ax = (tx - wpx[i])*spring - wvx[i]*damp, ay = (ty - wpy[i])*spring - wvy[i]*damp;
+    for (var j=0;j<NW;j++){ if (j === i) continue; var dx = wpx[i] - wpx[j], dy = wpy[i] - wpy[j], d2 = dx*dx + dy*dy;
+      if (d2 < 0.0004 && d2 > 1e-9){ var d = Math.sqrt(d2), f = (0.02 - d)/0.02*1.6; ax += dx/d*f; ay += dy/d*f; } }
+    wvx[i] += ax*dt; wvy[i] += ay*dt;
+    var sp = Math.hypot(wvx[i], wvy[i]); if (sp > 0.9){ wvx[i] *= 0.9/sp; wvy[i] *= 0.9/sp; }
+    wpx[i] += wvx[i]*dt; wpy[i] += wvy[i]*dt;
+    if (wpy[i] < 0.02) wpy[i] = 0.02; if (wpy[i] > 0.98) wpy[i] = 0.98; if (wpx[i] < 0.02) wpx[i] = 0.02; if (wpx[i] > A - 0.02) wpx[i] = A - 0.02;
+    var gb = 0;
+    for (var w=0;w<waves.length;w++){ var pos = (T - waves[w].t0)/0.9*NW; gb += waves[w].k*Math.exp(-Math.pow((i - pos)/2.5, 2)); }
+    wglow[i] = Math.max(wglow[i]*Math.exp(-dt*2.2), Math.min(1, gb));
+  }
+  for (var w2=waves.length-1;w2>=0;w2--) if (T - waves[w2].t0 > 2.0) waves.splice(w2, 1);
+  trAcc += dt;
+  while (trAcc >= TDT){ trAcc -= TDT; trHead = (trHead + 1) % TL; if (trFill < TL) trFill++;
+    for (var q=0;q<NW;q++){ trX[q*TL + trHead] = wpx[q]; trY[q*TL + trHead] = wpy[q]; } }
+}
+
+var halo = [], cols = [];
+function buildSprites(){
+  cols = PAL[P.palette].w.map(hex);
+  halo = cols.map(function(c){
+    var cvs = document.createElement('canvas'); cvs.width = cvs.height = 96; var g = cvs.getContext('2d'), gr = g.createRadialGradient(48,48,0,48,48,48);
+    gr.addColorStop(0, rgba(c, 0.60)); gr.addColorStop(0.10, rgba(c, 0.38)); gr.addColorStop(0.30, rgba(c, 0.10)); gr.addColorStop(0.6, rgba(c, 0.025)); gr.addColorStop(1, rgba(c, 0));
+    g.fillStyle = gr; g.fillRect(0,0,96,96); return cvs; });
+}
+
+function scr(x, y, z){ return [(x + cam.x*0.05*(z - 0.6)*A)*S, (y + cam.y*0.05*(z - 0.6))*S]; }
+function render(){
+  cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1; cx.drawImage(bg, 0, 0);
+  var amb = hex(PAL[P.palette].amb), hz = P.haze/100;
+  cx.globalCompositeOperation = 'lighter';
+  if (hz > 0 && NW > 0){
+    var mx = 0, my = 0; for (var m=0;m<NW;m++){ mx += wpx[m]; my += wpy[m]; } mx /= NW; my /= NW;
+    var g = cx.createRadialGradient(mx*S, my*S, 0, mx*S, my*S, 0.55*S);
+    var aa = 0.10*hz*(1 + 0.6*aud.pulse);
+    g.addColorStop(0, rgba(amb, aa)); g.addColorStop(0.5, rgba(amb, aa*0.3)); g.addColorStop(1, rgba(amb, 0));
+    cx.fillStyle = g; cx.fillRect(0, 0, cv.width, cv.height);
+  }
+  var gs = 0.6 + 0.8*P.glow/100, tre = aud.treble*(P.react/100), tl = Math.max(2, Math.round(TL*P.trails/100));
+  for (var pass=0; pass<2; pass++){
+    var refl = pass === 0;
+    if (refl && hz <= 0) continue;
+    for (var i=0;i<NW;i++){
+      var z = wz[i];
+      var zone = Math.min(1, Math.max(0.35, (wpx[i] - 0.25)/0.35, (wpy[i] - 0.25)/0.15));
+      var flick = 0.78 + 0.22*Math.sin(T*(2.1 + (wph[i] % 1)*1.7) + wph[i])*Math.sin(T*0.9 + wph[i]*2.0);
+      var shim = 1 + tre*0.8*Math.sin(T*19 + wph[i]*7)*(0.4 + aud.sm[wband[i]]*0.8);
+      var a = (0.35 + 0.65*z)*zone*flick*shim*(1 + 0.8*wglow[i]);
+      var ry = 0, ra = 1;
+      if (refl){ if (wpy[i] > FLOOR) continue; ry = 1; ra = 0.10*hz*Math.max(0, 1 - (FLOOR - wpy[i])/0.5); if (ra < 0.004) continue; }
+      var c0 = cols[wcol[i]], c1 = cols[(wcol[i] + 1) % cols.length];
+      if (tl > 2 && trFill > 2){
+        var prev = null;
+        for (var k=0;k<tl && k<trFill;k++){
+          var idx = i*TL + ((trHead - k + TL) % TL), y0 = trY[idx];
+          if (ry) y0 = 2*FLOOR - y0;
+          var p = scr(trX[idx], y0, z);
+          if (prev){
+            var t = k/tl, fade = Math.pow(1 - t, 1.6)*a*ra, cc = mixc(c0, c1, t);
+            cx.strokeStyle = rgba(cc, Math.min(1, fade*0.12)); cx.lineWidth = Math.max(1, 5.5*dpr*z*(1 - t*0.6));
+            cx.beginPath(); cx.moveTo(prev[0], prev[1]); cx.lineTo(p[0], p[1]); cx.stroke();
+            cx.strokeStyle = rgba(mixc(cc, [255,255,255], 0.35*(1 - t)), Math.min(1, fade*0.55)); cx.lineWidth = Math.max(0.6, 1.3*dpr*z*(1 - t*0.7));
+            cx.beginPath(); cx.moveTo(prev[0], prev[1]); cx.lineTo(p[0], p[1]); cx.stroke();
+          }
+          prev = p;
+        }
+      }
+      var yy = ry ? 2*FLOOR - wpy[i] : wpy[i], s0 = scr(wpx[i], yy, z);
+      var hs = 0.11*S*gs*wsz[i]*(0.45 + 0.55*z)*(1 + 0.5*wglow[i] + 0.3*aud.pulse);
+      cx.globalAlpha = Math.min(1, a*ra); cx.drawImage(halo[wcol[i]], s0[0] - hs/2, s0[1] - hs/2*(ry ? 1.6 : 1), hs, hs*(ry ? 1.6 : 1));
+      if (!ry){
+        var cr = Math.max(0.9, 2.0*dpr*wsz[i]*(0.5 + 0.6*z)*(0.9 + 0.25*shim));
+        cx.globalAlpha = Math.min(1, a*0.55); cx.fillStyle = rgba(c0, 1); cx.beginPath(); cx.arc(s0[0], s0[1], cr*2.2, 0, Math.PI*2); cx.fill();
+        cx.globalAlpha = Math.min(1, a); cx.fillStyle = '#fffaf2'; cx.beginPath(); cx.arc(s0[0], s0[1], cr, 0, Math.PI*2); cx.fill();
+      }
+      cx.globalAlpha = 1;
+    }
+  }
+  cx.globalCompositeOperation = 'source-over';
+}
+
+var running = true, raf = 0, lastNow = 0, frames = 0, fpsT = 0, fps = 0, accT = 0, STEP = 1/60;
+function frame(now){
+  if (!running) return;
+  raf = requestAnimationFrame(frame);
+  var dt = lastNow ? Math.min(0.1, (now - lastNow)/1000) : STEP; lastNow = now;
+  accT += dt; var n = 0;
+  while (accT >= STEP && n < 4){ update(STEP); accT -= STEP; n++; }
+  if (n === 4) accT = 0;
+  render();
+  frames++; fpsT += dt;
+  if (fpsT >= 2){ fps = frames/fpsT; frames = 0; fpsT = 0; updDiag(); }
+}
+function start(){ if (running && raf) return; running = true; lastNow = 0; raf = requestAnimationFrame(frame); }
+function stop(){ running = false; cancelAnimationFrame(raf); raf = 0; }
+function updDiag(){
+  if (!P.diag){ diagEl.style.display = 'none'; return; }
+  diagEl.style.display = 'block';
+  diagEl.textContent =
+    'audio: ' + (aud.packets ? aud.packets + ' packets, peak ' + aud.peak.toFixed(2) + ', beats ' + aud.beats : 'NEVER RECEIVED') + '\n' +
+    'wisps: ' + NW + '   fps: ' + fps.toFixed(0) + '\n' +
+    'cursor: ' + (ptrA > 0.5 ? 'active' : 'idle') + '\n' +
+    'errors: ' + (window.__errs.length ? window.__errs.join(' | ') : 'none');
+}
+
+window.livelyPropertyListener = function(name, val){
+  switch (name){
+    case 'palette': P.palette = Math.max(0, Math.min(PAL.length - 1, val|0)); buildSprites(); break;
+    case 'count': P.count = +val; setWisps(P.count); break;
+    case 'glow': P.glow = +val; break;
+    case 'trails': P.trails = +val; break;
+    case 'haze': P.haze = +val; buildBg(); break;
+    case 'pull': P.pull = +val; break;
+    case 'react': P.react = +val; break;
+    case 'beat': P.beat = +val; break;
+    case 'diag': P.diag = !!val; updDiag(); break;
+  }
+};
+window.livelyWallpaperPlaybackChanged = function(d){
+  var s = typeof d === 'string' ? JSON.parse(d) : d;
+  if (s && s.IsPaused) stop(); else start();
+};
+
+resize(); addEventListener('resize', resize);
+for (var h0=0; h0<HN; h0++){ var w0p = wander(-(HN - h0)*HDT); lead.x = w0p[0]; lead.y = w0p[1]; pushHist(); }
+setWisps(P.count); buildSprites();
+for (var w0=0; w0<240; w0++) update(STEP);
+start(); setInterval(updDiag, 500);
+
+window.__scene = {
+  stop: stop, start: start,
+  step: function(dt, n){ for (var i=0;i<n;i++) update(dt); render(); },
+  pointer: function(x, y){ ptr.x = x/H; ptr.y = y/H; ptr.last = T; ptr.inside = true; },
+  click: function(x, y){ doClick(x/H, y/H); },
+  state: function(){ return { n:NW, audio:aud.packets, beats:aud.beats }; }
+};
+})();
+</script>
+</body>
+</html>

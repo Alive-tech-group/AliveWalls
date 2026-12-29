@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Neon Pulse</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #12172f 0%, #060812 68%, #03040a 100%);
+    font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  #track {
+    position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; padding: 12px 18px;
+    border-radius: 16px; background: rgba(16, 20, 40, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(18px);
+    min-width: 260px; max-width: 420px;
+    transition: opacity .35s ease;
+    pointer-events: none;
+  }
+  #track.hidden { opacity: 0; }
+  #art {
+    width: 48px; height: 48px; border-radius: 10px; object-fit: cover;
+    background: linear-gradient(135deg, #5C76FF, #EC4899);
+    flex-shrink: 0;
+  }
+  .meta { overflow: hidden; }
+  #title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { font-size: 12px; color: rgba(255,255,255,0.68); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="track" class="hidden">
+  <img id="art" alt="" />
+  <div class="meta">
+    <div id="title">No media playing</div>
+    <div id="artist">Play music to sync</div>
+  </div>
+</div>
+<script>
+const props = {
+  visualStyle: 0,
+  primaryColor: '#5C76FF',
+  secondaryColor: '#EC4899',
+  sensitivity: 1.3,
+  barCount: 72,
+  glowIntensity: 18,
+  showNowPlaying: true
+};
+
+let bins = new Array(128).fill(0);
+let lastAudioTime = 0;
+let paused = false;
+let hasTrack = false;
+
+window.livelyPropertyListener = (name, val) => {
+  if (name in props) props[name] = val;
+  updateTrackVisibility();
+};
+window.livelyAudioListener = (arr) => {
+  if (!arr || !arr.length) return;
+  let energy = 0;
+  for (let i = 0; i < Math.min(128, arr.length); i++) {
+    const v = Number(arr[i]) || 0;
+    bins[i] = v;
+    energy += v;
+  }
+  if (energy > 0.08) lastAudioTime = performance.now();
+};
+window.livelyCurrentTrack = (data) => {
+  const el = document.getElementById('track');
+  try {
+    const t = typeof data === 'string' ? JSON.parse(data) : data;
+    if (!t || !t.Title) {
+      hasTrack = false;
+      updateTrackVisibility();
+      return;
+    }
+    hasTrack = true;
+    document.getElementById('title').textContent = t.Title;
+    document.getElementById('artist').textContent = t.Artist || t.AlbumTitle || 'Now Playing';
+    const art = document.getElementById('art');
+    if (t.Thumbnail) art.src = 'data:image/png;base64,' + t.Thumbnail;
+    else art.removeAttribute('src');
+    updateTrackVisibility();
+  } catch {
+    hasTrack = false;
+    updateTrackVisibility();
+  }
+};
+window.livelyWallpaperPlaybackChanged = (data) => {
+  try {
+    const obj = typeof data === 'string' ? JSON.parse(data) : data;
+    paused = !!obj.IsPaused;
+  } catch {}
+};
+
+function updateTrackVisibility() {
+  const el = document.getElementById('track');
+  if (props.showNowPlaying && hasTrack) el.classList.remove('hidden');
+  else el.classList.add('hidden');
+}
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function sampleBins(count, t) {
+  const idle = performance.now() - lastAudioTime > 1200;
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) {
+    if (idle) {
+      const x = i / count;
+      out[i] = 0.14 + 0.12 * Math.sin(x * Math.PI * 4 + t * 2.1) + 0.08 * Math.cos(x * Math.PI * 8 - t * 1.4);
+    } else {
+      const idx = Math.floor((i / count) * 100);
+      out[i] = Math.min(1, bins[idx] * Number(props.sensitivity || 1.3));
+    }
+  }
+  return out;
+}
+
+function frame(now) {
+  if (!paused) {
+    const t = now * 0.001;
+    const w = canvas.width, h = canvas.height;
+    const cx = w / 2, cy = h / 2 - 18;
+    ctx.clearRect(0, 0, w, h);
+
+    const count = Math.max(16, Math.min(128, Math.round(Number(props.barCount || 72))));
+    const data = sampleBins(count, t);
+    const bass = data.slice(0, 6).reduce((a, b) => a + b, 0) / 6;
+
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, props.primaryColor);
+    grad.addColorStop(1, props.secondaryColor);
+
+    ctx.save();
+    ctx.shadowBlur = Number(props.glowIntensity || 18);
+    ctx.shadowColor = props.primaryColor;
+
+    const style = Number(props.visualStyle || 0);
+    if (style === 0) {
+      // Neon Ring
+      const r = Math.min(w, h) * 0.19 + bass * 24;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 - Math.PI / 2;
+        const len = 10 + data[i] * Math.min(w, h) * 0.22;
+        const x0 = cx + Math.cos(ang) * (r + 8);
+        const y0 = cy + Math.sin(ang) * (r + 8);
+        const x1 = cx + Math.cos(ang) * (r + 8 + len);
+        const y1 = cy + Math.sin(ang) * (r + 8 + len);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.lineWidth = Math.max(2, (Math.PI * 2 * r / count) * 0.52);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = i % 2 === 0 ? props.primaryColor : props.secondaryColor;
+        ctx.stroke();
+      }
+    } else if (style === 1) {
+      // Horizon Bars
+      const span = w * 0.78;
+      const startX = (w - span) / 2;
+      const gap = span / count;
+      const bw = Math.max(3, gap * 0.62);
+      const baseY = h * 0.64;
+      for (let i = 0; i < count; i++) {
+        const bh = 8 + data[i] * h * 0.36;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(startX + i * gap, baseY - bh, bw, bh, 4);
+        ctx.fill();
+        ctx.globalAlpha = 0.25;
+        ctx.beginPath();
+        ctx.roundRect(startX + i * gap, baseY + 6, bw, bh * 0.38, 4);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    } else {
+      // Dual Wave
+      for (let layer = 0; layer < 2; layer++) {
+        ctx.beginPath();
+        ctx.lineWidth = layer === 0 ? 3.5 : 2.5;
+        ctx.strokeStyle = layer === 0 ? props.primaryColor : props.secondaryColor;
+        for (let i = 0; i < count; i++) {
+          const x = (i / (count - 1)) * w;
+          const amp = (data[i] * h * 0.24) * (layer === 0 ? 1 : -0.78);
+          const y = cy + amp * Math.sin(i * 0.32 + t * (layer === 0 ? 2.4 : -2.0));
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

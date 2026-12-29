@@ -1,0 +1,174 @@
+{
+  "labelGlass": {
+    "type": "label",
+    "value": "Glass"
+  },
+  "pattern": {
+    "type": "dropdown",
+    "value": 4,
+    "items": [
+      "Vertical reeds",
+      "Horizontal reeds",
+      "Diagonal reeds",
+      "Rings",
+      "Tiles"
+    ],
+    "text": "Reed pattern",
+    "help": "The shape of the ribs pressed into the glass."
+  },
+  "reedWidth": {
+    "type": "slider",
+    "value": 46,
+    "min": 8,
+    "max": 120,
+    "step": 1,
+    "text": "Reed width",
+    "help": "Width of each rib in pixels."
+  },
+  "refraction": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Refraction",
+    "help": "How strongly each reed squeezes and flips the colours behind it."
+  },
+  "dispersion": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Rainbow edges",
+    "help": "Splits light into its colours at the edge of each reed."
+  },
+  "spacing": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Spacing",
+    "help": "Width of the dark gaps between the pieces of glass."
+  },
+  "labelScene": {
+    "type": "label",
+    "value": "Behind the glass"
+  },
+  "scene": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Aura blobs",
+      "Sunset strip",
+      "City lights"
+    ],
+    "text": "Scene"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Peach Dusk",
+      "Neon Night",
+      "Lagoon",
+      "Mono Chrome"
+    ],
+    "text": "Palette"
+  },
+  "speed": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Drift speed",
+    "help": "How fast the colours behind the glass move."
+  },
+  "labelCursor": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "cursor": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor light",
+    "help": "Brightness of the light that follows your cursor behind the glass."
+  },
+  "magnet": {
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Magnet lift",
+    "help": "How far the reeds under your cursor lift and grow. At 100 the closest one grows to 150%, its neighbours to 130% and the next ones to 110%."
+  },
+  "idleWave": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Idle wave",
+    "help": "A slow wave that keeps rolling through the glass even when you are not moving the mouse."
+  },
+  "labelMusic": {
+    "type": "label",
+    "value": "Music"
+  },
+  "reactivity": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How much the bass brightens the colours."
+  },
+  "beatSweep": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat sheen",
+    "help": "A sheen of light that sweeps across the glass on each beat."
+  },
+  "labelPerf": {
+    "type": "label",
+    "value": "Display"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Auto",
+      "High",
+      "Medium",
+      "Low",
+      "Very low"
+    ],
+    "text": "Render quality",
+    "help": "Auto lowers the resolution by itself if your PC struggles."
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon corner shade",
+    "help": "Darkens the top-left corner so desktop icons stay readable."
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows audio, fps and error information on the wallpaper."
+  }
+}

@@ -1,0 +1,20 @@
+AliveWall — Source-Available Notice (All Rights Reserved)
+
+Copyright (c) 2026 Alive Tech Group. All Rights Reserved.
+Official Repository: https://github.com/Alive-tech-group/AliveWalls
+
+The original source code, branding, assets, and design of AliveWall created by
+Alive Tech Group are made publicly viewable on GitHub for transparency and
+inspection only.
+
+No license is granted to copy, modify, merge, publish, distribute, sublicense,
+or sell copies of AliveWall's original source code or assets, in whole or in
+part, without prior written permission from Alive Tech Group.
+
+Third-Party Components & Community Wallpapers:
+AliveWall includes and interoperates with third-party open-source engines,
+libraries, and community wallpaper packs (including mpv, WPF-UI, NAudio,
+CommunityToolkit.Mvvm, Microsoft Edge WebView2, and community wallpapers
+originating from Lively Wallpaper). Those components are NOT covered by the
+notice above and remain strictly governed by their own respective licenses.
+Please see THIRD_PARTY_NOTICES.md for complete attributions and license details.

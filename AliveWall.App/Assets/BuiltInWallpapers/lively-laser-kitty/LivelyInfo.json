@@ -1,0 +1,23 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Laser Kitty",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A pixel-art kitten chases your cursor, a red laser dot, climbs the furniture, and naps when you leave it alone.",
+    "Author":  "Ali",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "cat",
+                 "pixel art",
+                 "cursor",
+                 "cute",
+                 "interactive"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-laser-kitty"
+}

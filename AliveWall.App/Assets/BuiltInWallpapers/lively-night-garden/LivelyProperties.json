@@ -1,0 +1,127 @@
+{
+  "labelScene": {
+    "type": "label",
+    "value": "Scene"
+  },
+  "time": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Crimson Night",
+      "Moonlit Silver",
+      "Violet Requiem"
+    ],
+    "text": "Palette",
+    "help": "The colour grade of the night: crimson, cold silver or violet."
+  },
+  "depth": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "3D depth",
+    "help": "How much the scene shifts in depth when you move the cursor."
+  },
+  "fog": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Mist",
+    "help": "How thick the mist drifting between the flowers is."
+  },
+  "wind": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Wind",
+    "help": "How much the flowers sway."
+  },
+  "butterflies": {
+    "type": "slider",
+    "value": 9,
+    "min": 0,
+    "max": 20,
+    "step": 1,
+    "text": "Moths and butterflies",
+    "help": "How many moths and butterflies fly over the garden."
+  },
+  "fireflies": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 120,
+    "step": 1,
+    "text": "Wisps",
+    "help": "How many pale wisps drift through the grass."
+  },
+  "labelCursor": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "cursorMode": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Moths scatter",
+      "Moths follow",
+      "Grass only"
+    ],
+    "text": "Cursor behaviour",
+    "help": "What the moths do near your cursor. Wisps always drift toward it, and the near flowers part around it."
+  },
+  "cursorStrength": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor strength",
+    "help": "How strongly the grass and the creatures react to the cursor."
+  },
+  "labelMusic": {
+    "type": "label",
+    "value": "Music"
+  },
+  "reactivity": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How much the music makes the moths swirl and beat their wings faster."
+  },
+  "beatFlash": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat flash",
+    "help": "How many wisps flash together on each beat."
+  },
+  "labelPerf": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "quality": {
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 100,
+    "step": 5,
+    "text": "Render quality (%)",
+    "help": "Rendering resolution. Lower it on slow PCs. Touching it turns off the automatic adjustment."
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows audio, frame rate and errors on the wallpaper, for troubleshooting."
+  }
+}

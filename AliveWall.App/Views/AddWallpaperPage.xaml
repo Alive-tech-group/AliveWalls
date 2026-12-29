@@ -1,0 +1,146 @@
+<UserControl x:Class="AliveWall.App.Views.AddWallpaperPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,18,24,24" HorizontalAlignment="Stretch">
+            <!-- Balanced Header with Category Assignment Picker -->
+            <DockPanel Margin="0,0,0,18">
+                <Border DockPanel.Dock="Right" CornerRadius="9" Padding="12,7" VerticalAlignment="Center"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:SymbolIcon Symbol="Tag20" FontSize="15" Margin="0,0,8,0"
+                                       Foreground="{DynamicResource SystemAccentColorSecondaryBrush}" />
+                        <TextBlock Text="Category:" FontSize="12.5" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Margin="0,0,10,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ComboBox x:Name="CategoryCombo" Width="196" IsEditable="True"
+                                  ToolTip="Choose a category or type a custom collection name for newly added wallpapers" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Add Wallpaper" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Import videos, GIFs, photos, web scenes, .zip packages, links, or apps — organized into your chosen category"
+                               Style="{StaticResource PageSubtitleStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Hero Dropzone Card -->
+            <Border CornerRadius="12" Padding="34,38" Margin="0,0,0,16"
+                    Cursor="Hand" MouseLeftButtonUp="DropZone_Click"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource SystemAccentColorSecondaryBrush}"
+                    BorderThickness="1.5">
+                <StackPanel HorizontalAlignment="Center">
+                    <Border Width="68" Height="68" CornerRadius="18" Margin="0,0,0,14"
+                            HorizontalAlignment="Center"
+                            Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                        <ui:SymbolIcon Symbol="ArrowUpload24" FontSize="32"
+                                       Foreground="{DynamicResource SystemAccentColorSecondaryBrush}" />
+                    </Border>
+                    <TextBlock Text="Drop files here or browse your computer"
+                               FontFamily="{StaticResource FluentDisplayFont}"
+                               FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="Supports MP4, MKV, WebM, MOV, GIF, WebP, PNG, JPG, HTML, .zip packages, and .exe"
+                               Style="{StaticResource CardSubtitleStyle}" Margin="0,5,0,20" HorizontalAlignment="Center" />
+                    <ui:Button Appearance="Primary" Foreground="White" CornerRadius="7" Padding="24,9"
+                               HorizontalAlignment="Center" Click="BrowseFile_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="FolderOpen20" Foreground="White" Margin="0,0,8,0" />
+                            <TextBlock Text="Browse Files..." Foreground="White" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </ui:Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Symmetrical 2-Column Studio Cards: 3D Depth Photo Studio | Web / YouTube / Shadertoy -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Card: 3D Depth Photo Studio -->
+                <Border Grid.Column="0" CornerRadius="10" Padding="22"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Width="42" Height="42" CornerRadius="10" Margin="0,0,12,0"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <ui:SymbolIcon Symbol="Cube24" FontSize="22"
+                                               Foreground="{DynamicResource SystemAccentColorSecondaryBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="3D Depth Photo Studio" FontSize="15.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Interactive parallax scene generator" Style="{StaticResource CardSubtitleStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="1"
+                                   Text="Transform any high-resolution 2D photo into a responsive 3D depth wallpaper with smooth mouse tilt, subtle ambient breathing motion, and customizable lens vignette."
+                                   FontSize="12.5" LineHeight="18.5" TextWrapping="Wrap" Margin="0,0,0,18"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                        <ui:Button Grid.Row="2" Appearance="Secondary" CornerRadius="7" Padding="18,9"
+                                   HorizontalAlignment="Left" Click="DepthPhoto_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Sparkle20" Margin="0,0,8,0" />
+                                <TextBlock Text="Choose Photo for 3D Depth..." FontWeight="SemiBold" />
+                            </StackPanel>
+                        </ui:Button>
+                    </Grid>
+                </Border>
+
+                <!-- Right Card: Web, YouTube & Shadertoy URL -->
+                <Border Grid.Column="2" CornerRadius="10" Padding="22"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Width="42" Height="42" CornerRadius="10" Margin="0,0,12,0"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <ui:SymbolIcon Symbol="Globe24" FontSize="22"
+                                               Foreground="{DynamicResource SystemAccentColorSecondaryBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Website, YouTube, or Shadertoy" FontSize="15.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Auto-converts video &amp; shader links into clean looping embeds"
+                                           Style="{StaticResource CardSubtitleStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <ui:TextBox x:Name="UrlBox"
+                                    PlaceholderText="https://www.youtube.com/watch?v=... or https://www.shadertoy.com/view/..."
+                                    Margin="0,0,0,10" KeyDown="UrlBox_KeyDown" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox x:Name="UrlTitleBox" Grid.Column="0"
+                                        PlaceholderText="Optional custom title"
+                                        Margin="0,0,10,0" KeyDown="UrlBox_KeyDown" />
+                            <ui:Button Grid.Column="1" Appearance="Primary" Foreground="White"
+                                       CornerRadius="7" Padding="18,8" Content="Add &amp; Apply"
+                                       Click="AddUrl_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock x:Name="StatusText" FontSize="12.5" Margin="4,12,0,0"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

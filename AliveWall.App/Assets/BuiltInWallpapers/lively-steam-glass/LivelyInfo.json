@@ -1,0 +1,25 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Steam Glass",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A warm room seen through glass that slowly fogs up with steam. Wipe it clear with your cursor, drops gather and run down, a click breathes a puff of fog, and the steam rolls to your music.",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio --system-nowplaying",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "steam",
+                 "fog",
+                 "glass",
+                 "rain",
+                 "cozy",
+                 "interactive",
+                 "audio reactive"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-steam-glass",
+    "Author":  "Lively Open Source"
+}

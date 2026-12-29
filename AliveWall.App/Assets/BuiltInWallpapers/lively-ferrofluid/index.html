@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ferrofluid</title>
+<script>
+// Registered before anything else: even a fatal error stays visible.
+window.__errors = [];
+window.addEventListener('error', function (e) {
+  var msg = (e && e.message) ? e.message : String(e);
+  window.__errors.push(msg);
+  var b = document.getElementById('errbar');
+  if (!b) { b = document.createElement('div'); b.id = 'errbar'; (document.body || document.documentElement).appendChild(b); }
+  b.textContent = 'ERROR: ' + msg;
+  b.style.display = 'block';
+});
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas#gl { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #diag { position: fixed; top: 12px; right: 12px; z-index: 5; display: none; pointer-events: none;
+    font: 12px/1.45 Consolas, Menlo, monospace; color: #dde3ee; background: rgba(6,8,12,.8);
+    border: 1px solid rgba(200,210,230,.2); border-radius: 6px; padding: 8px 10px; white-space: pre; }
+  #errbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: none; pointer-events: none;
+    background: #b3131b; color: #fff; font: 13px/1.4 Consolas, Menlo, monospace; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2  uRes;
+uniform float uTime;
+uniform vec3  uCam;      // camera position (world, z up)
+uniform vec3  uFwd, uRight, uUp;
+uniform float uFocal;
+uniform vec2  uM;        // magnet position on the pool plane
+uniform float uRad;      // magnet area radius
+uniform float uAmp;      // spike height
+uniform float uSharp;    // 0..1 (rounded cones -> needles)
+uniform float uSpace;    // spike spacing
+uniform float uDome;     // mound under the spikes
+uniform float uTilt;     // outward lean of the outer spikes
+uniform float uLeanK;    // user scale of that lean
+uniform vec2  uLean;     // tips trail the motion of the magnet
+uniform vec3  uLd[5];    // light directions
+uniform vec3  uLc[5];    // light colours (linear, premultiplied by intensity)
+uniform float uLs[5];    // light angular size
+uniform vec3  uHor;      // faint glow of the room at the horizon (lights the steep flanks)
+uniform vec3  uFluid;    // fluid body colour (linear)
+uniform float uRough;
+uniform float uIcon;
+
+const float TAU = 6.2831853;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float poolH(vec2 p) {
+  float t = uTime;
+  vec2 q = mat2(0.8, -0.6, 0.6, 0.8) * p;
+  return 0.0035 * noise(p * 2.1 + vec2(t * 0.031, -t * 0.023))
+       + 0.0016 * noise(q * 4.7 + vec2(-t * 0.047, t * 0.037)) - 0.0026;
+}
+
+float spikeEnv(float rc) {
+  return (0.55 + 0.45 * smoothstep(0.0, 0.8, rc)) * (1.0 - smoothstep(0.8, 1.04, rc));
+}
+
+// One spike: an oblique cone (apex leaning along u by L) with concave flanks
+// and a tip whose roundness follows the field strength.
+float spike(vec2 q, vec2 u, float R, float L, float stretch) {
+  // Seen from above a leaning spike is longer along its lean: squash that axis.
+  vec2 w = vec2(-u.y, u.x);
+  float qa = dot(q, u), qb = dot(q, w);
+  q = u * qa / (1.0 + stretch * step(0.0, -qa) * 0.6 + stretch * 0.4) + w * qb;
+  L /= 1.0 + stretch;
+  float t = clamp(1.0 - length(q) / R, 0.0, 1.0);
+  t = clamp(1.0 - length(q - u * L * t) / R, 0.0, 1.0);
+  float d = length(q - u * L * t) / R;
+  float tipR = mix(0.35, 0.03, uSharp);
+  float dr = (sqrt(d * d + tipR * tipR) - tipR) / (sqrt(1.0 + tipR * tipR) - tipR);
+  float x = max(0.0, 1.0 - dr);
+  return pow(x, mix(1.1, 1.4, uSharp)) * (0.9 + 0.1 * smoothstep(0.0, 0.3, x));
+}
+
+// Rosensweig spikes on concentric rings around the magnet, merged with a smooth
+// max so the valleys between them stay liquid.
+float spikes(vec2 p) {
+  vec2 d = p - uM;
+  float r = length(d);
+  if (r > uRad * 1.1 + uSpace * 2.0) return 0.0;
+  float s = uSpace;
+  float i0 = floor(r / s + 0.5);
+  float a = atan(d.y, d.x);
+  float best = 0.0;
+  for (int di = -1; di <= 1; di++) {
+    float ri = i0 + float(di);
+    if (ri < 0.0) continue;
+    float rc = ri * s / uRad;
+    float env = spikeEnv(rc);
+    if (env <= 0.001) continue;
+    float N = max(1.0, floor(ri * 6.0 + 0.5));
+    float da = TAU / N;
+    float off = hash(vec2(ri, 7.0)) * da;
+    float k0 = floor((a - off) / da + 0.5);
+    for (int dk = -1; dk <= 1; dk++) {
+      float k = k0 + float(dk);
+      float th = off + k * da;
+      vec2 u = ri < 0.5 ? vec2(1.0, 0.0) : vec2(cos(th), sin(th));
+      vec2 c = uM + u * ri * s;
+      float kk = mod(k, N);
+      float hj = 0.86 + 0.24 * hash(vec2(ri, kk));
+      float ph = hash(vec2(ri * 3.1, kk + 1.7));
+      float wob = 1.0 + 0.06 * sin(uTime * (0.6 + 0.5 * ph) + ph * 6.28)
+                      + 0.03 * sin(uTime * (1.37 + 0.3 * ph) + ph * 11.0);
+      // Lean grows gradually from the centre (upright) to the rim (strongly outward).
+      float g = pow(clamp(rc, 0.0, 1.0), 1.25);
+      vec2 lean = u * uTilt * uLeanK * s * g + uLean * s;
+      float Ll = length(lean);
+      vec2 lu = Ll > 1e-5 ? lean / Ll : u;
+      float v = spike(p - c, lu, 0.66 * s, Ll, uTilt * uLeanK * 0.9 * g) * env * hj * wob;
+      float hk = max(0.16 - abs(best - v), 0.0) / 0.16;
+      best = max(best, v) + hk * hk * 0.16 * 0.25 * clamp(min(best, v) / 0.08, 0.0, 1.0);
+    }
+  }
+  return best;
+}
+
+float beads(vec2 p) {
+  vec2 d = p - uM;
+  float r = length(d);
+  float R = uRad * 1.12 + uSpace * 0.5;
+  if (abs(r - R) > uSpace * 0.4) return 0.0;
+  float N = floor(TAU * R / (uSpace * 0.9));
+  float da = TAU / N;
+  float k = floor(atan(d.y, d.x) / da + 0.5);
+  float kk = mod(k, N);
+  if (hash(vec2(kk, 3.3)) < 0.55) return 0.0;
+  vec2 c = uM + vec2(cos(k * da), sin(k * da)) * R;
+  float rr = (0.12 + 0.1 * hash(vec2(kk, 9.1))) * uSpace;
+  float x = clamp(length(p - c) / rr, 0.0, 1.0);
+  return (1.0 - x * x) * (1.0 - x * x) * rr * 0.8;
+}
+
+float height(vec2 p) {
+  float r = length(p - uM);
+  float x = r / (uRad * 1.15);
+  float dome = uDome * pow(max(0.0, 1.0 - x * x), 2.5);
+  return poolH(p) + dome + uAmp * spikes(p) + beads(p) * step(0.002, uAmp);
+}
+
+// Studio lights as spherical gaussians: broad, soft reflections like a real
+// liquid, widened further by the roughness.
+vec3 envMap(vec3 R, float extra) {
+  vec3 col = vec3(0.0015, 0.0016, 0.002) * (0.5 + 0.5 * R.z);
+  col += uHor * exp(-pow(R.z / (0.4 + uRough), 2.0));
+  // Each light is a disc (a round softbox) with a crisp rim; gloss sets how sharp
+  // the rim is. A faint halo keeps the falloff from looking cut out.
+  for (int i = 0; i < 5; i++) {
+    float c = dot(R, uLd[i]);
+    float a = uLs[i];
+    float edge = 0.022 + uRough * 0.8 + extra;
+    float disc = smoothstep(cos(a + edge), cos(max(a - edge, 0.0)), c);
+    float halo = exp((c - cos(a)) / (a * 0.12 + uRough * uRough + 0.004)) * 0.1 * step(c, cos(a));
+    col += uLc[i] * (disc + halo);
+  }
+  return col;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec3 ro = uCam;
+  vec3 rd = normalize(uFwd * uFocal + uv.x * uRight + uv.y * uUp);
+
+  float maxH = uDome + uAmp * 1.25 + 0.01;
+  float t = rd.z < -1e-4 ? (ro.z - maxH) / -rd.z : 1e3;
+  float tEnd = rd.z < -1e-4 ? (ro.z + 0.02) / -rd.z : 1e3;
+  vec3 col = vec3(0.0);
+  if (t < 1e3) {
+    float horiz = length(rd.xy);
+    float h = 0.0;
+    vec3 p = ro + rd * t;
+    float tPrev = t, gap = 1.0;
+    for (int i = 0; i < 120; i++) {
+      p = ro + rd * t;
+      h = height(p.xy);
+      gap = p.z - h;
+      if (gap < 0.0004 * t || t > tEnd) break;
+      tPrev = t;
+      t += max(gap / (-rd.z + 3.2 * horiz) * 0.8, 0.0004 * t);
+    }
+    // Overshot into a thin tip: bisect back to the surface.
+    if (gap < 0.0) {
+      float ta = tPrev, tb = t;
+      for (int j = 0; j < 6; j++) {
+        float tm = 0.5 * (ta + tb);
+        vec3 pm = ro + rd * tm;
+        if (pm.z - height(pm.xy) > 0.0) ta = tm; else tb = tm;
+      }
+      t = 0.5 * (ta + tb);
+    }
+    p = ro + rd * t;
+    float e = 0.0009 * t;
+    float hc = height(p.xy);
+    float hx = height(p.xy + vec2(e, 0.0));
+    float hy = height(p.xy + vec2(0.0, e));
+    vec3 n = normalize(vec3(-(hx - hc) / e, -(hy - hc) / e, 1.0));
+    vec3 V = -rd;
+    vec3 R = reflect(rd, n);
+    float ndv = max(dot(n, V), 0.0);
+
+    // Valley occlusion: low points between tall spikes see less of the studio.
+    float r = length(p.xy - uM);
+    float rc = r / uRad;
+    float region = (1.0 - smoothstep(0.85, 1.15, rc)) * step(0.002, uAmp);
+    float sp = spikes(p.xy);
+    float cav = 1.0 - region * 0.75 * (1.0 - smoothstep(0.0, 0.45, sp / max(spikeEnv(rc), 0.05)));
+
+    float F = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+    vec3 spec = envMap(R, 0.0) * F;
+    // Tight glint near the zenith that only the curved tips can catch (kept off the open pool).
+    vec3 Lg = normalize(vec3(uLd[0].xy * 0.3, 1.0));
+    spec += uLc[0] * 0.8 * smoothstep(cos(0.07 + uRough), cos(0.04), dot(R, Lg)) * region * F;
+    vec3 diff = vec3(0.0);
+    for (int i = 0; i < 5; i++) diff += uLc[i] * max(dot(n, uLd[i]), 0.0);
+    col = spec * cav + uFluid * diff * 0.06 * cav;
+
+    // The far pool falls into darkness, like a dish lit from close by.
+    float fall = exp(-0.55 * max(0.0, length(p.xy - uM) - uRad * 1.3));
+    float far = exp(-0.9 * max(0.0, t - length(uCam)));
+    col *= mix(0.12, 1.0, fall) * far;
+  }
+
+  vec2 sc = gl_FragCoord.xy / uRes;
+  float icon = 1.0 - smoothstep(0.0, 0.55, length((sc - vec2(0.0, 1.0)) * vec2(1.0, 0.75)));
+  col *= 1.0 - uIcon * 0.85 * icon;
+  col *= 1.0 - 0.45 * pow(length(sc - 0.5) * 1.3, 2.5);
+
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+  col += (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  var canvas = document.getElementById('gl');
+  var diag = document.getElementById('diag');
+  var gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true })
+        || canvas.getContext('experimental-webgl');
+  if (!gl) { throw new Error('WebGL not available'); }
+
+  function compile(type, id) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, document.getElementById(id).textContent);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(id + ': ' + gl.getShaderInfoLog(s));
+    return s;
+  }
+  var prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, 'vs'));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, 'fs'));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  var buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  var aPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+  var U = {};
+  ['uRes','uTime','uCam','uFwd','uRight','uUp','uFocal','uM','uRad','uAmp','uSharp','uSpace','uDome',
+   'uTilt','uLeanK','uLean','uLd','uLc','uLs','uHor','uFluid','uRough','uIcon']
+    .forEach(function (k) { U[k] = gl.getUniformLocation(prog, k); });
+
+  // ---------- parameters (keys = LivelyProperties.json) ----------
+  var P = {
+    raggioHover: 12, raggioPremuto: 30,
+    altezzaHover: 45, altezzaPremuto: 85,
+    affilaturaHover: 25, affilaturaPremuto: 90,
+    densita: 80, inerzia: 45, rimbalzo: 40,
+    inclinazione: 70, luci: 0, intensita: 60, lucidita: 90, angolo: 0,
+    coloreFluido: '#060606', coloreChiave: '#ffffff', coloreRim1: '#ff2a3a', coloreRim2: '#3a6bff',
+    zonaIcone: 60, qualita: 0, diagnostica: false
+  };
+  var propsReceived = 0;
+
+  function normColor(c) {
+    c = String(c || '').trim();
+    if (c[0] !== '#') c = '#' + c;
+    if (c.length === 9) c = '#' + c.slice(3);   // #AARRGGBB -> #RRGGBB
+    if (c.length === 4) c = '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
+    return c;
+  }
+  function lin(c) {
+    var v = parseInt(normColor(c).slice(1), 16);
+    if (isNaN(v)) return [0, 0, 0];
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(function (x) { return Math.pow(x / 255, 2.2); });
+  }
+
+  // ---------- lighting presets ----------
+  // Each light: azimuth (deg, 0 = right, 90 = behind the fluid), elevation (deg),
+  // colour, intensity, angular size. Same order: key, rim right, rim left, fill.
+  // Top-down view: every light sits low (10-40 deg) so the flat pool, which mirrors
+  // the zenith, stays black and only the slopes of the spikes catch the light.
+  // Each light: azimuth (deg), elevation (deg), colour, intensity, angular size.
+  // Order: key, right rim, left rim, front fill, back.
+  var PRESETS = [
+    { name: 'Studio', hor: ['#9aa4b8', 0.35], lights: [
+      [120, 34, '#ffffff', 3.75, 0.32], [-15, 20, '#eef2ff', 5.25, 0.3], [200, 22, '#f4f6ff', 4.5, 0.3],
+      [-95, 30, '#c8d0e0', 2.25, 0.44], [55, 26, '#dfe6f5', 2.25, 0.3]] },
+    { name: 'Neon', hor: ['#40102a', 0.5], lights: [
+      [120, 34, '#ff4f9a', 1.65, 0.32], [-15, 20, '#ff1428', 9.0, 0.3], [200, 22, '#2a55ff', 6.75, 0.3],
+      [-95, 30, '#6a3cff', 1.88, 0.44], [55, 26, '#ff2a50', 2.25, 0.3]] },
+    { name: 'Cobalt', hor: ['#1a2a5a', 0.5], lights: [
+      [120, 34, '#dfe8ff', 3.0, 0.32], [-15, 20, '#4f7dff', 6.0, 0.3], [200, 22, '#2a4cff', 5.25, 0.3],
+      [-95, 30, '#8aa6ff', 1.88, 0.44], [55, 26, '#a8c0ff', 1.88, 0.3]] },
+    { name: 'Ember', hor: ['#3a1a08', 0.5], lights: [
+      [120, 34, '#ffd2a0', 3.0, 0.32], [-15, 20, '#ff6a12', 7.5, 0.3], [200, 22, '#18c8c0', 4.5, 0.3],
+      [-95, 30, '#ffb070', 1.5, 0.44], [55, 26, '#ff8a3a', 1.88, 0.3]] }
+  ];
+  function presetFor(i) {
+    if (i < PRESETS.length) return PRESETS[i];
+    var s = PRESETS[0].lights;                       // Custom: Studio geometry, user colours
+    return { hor: [P.coloreChiave, 0.25], lights: [
+      [s[0][0], s[0][1], P.coloreChiave, 3.0, 0.32], [s[1][0], s[1][1], P.coloreRim1, 6.75, 0.3],
+      [s[2][0], s[2][1], P.coloreRim2, 5.25, 0.3], [s[3][0], s[3][1], P.coloreChiave, 1.5, 0.44],
+      [s[4][0], s[4][1], P.coloreRim1, 1.88, 0.3]] };
+  }
+  var Ld = new Float32Array(15), Lc = new Float32Array(15), Ls = new Float32Array(5), Hor = [0, 0, 0];
+  function buildLights(time) {
+    var pre = presetFor(P.luci), L = pre.lights, k = Math.pow(P.intensita / 60, 1.5);
+    var hc = lin(pre.hor[0]);
+    for (var h = 0; h < 3; h++) Hor[h] = hc[h] * pre.hor[1] * k;
+    var swing = 9 * Math.sin(time * 0.05) + 4 * Math.sin(time * 0.017 + 2);   // slow drift of the studio
+    for (var i = 0; i < 5; i++) {
+      var az = (L[i][0] + swing * (i === 3 ? 0 : 1)) * Math.PI / 180, el = L[i][1] * Math.PI / 180;
+      Ld[i * 3] = Math.cos(el) * Math.cos(az); Ld[i * 3 + 1] = Math.cos(el) * Math.sin(az); Ld[i * 3 + 2] = Math.sin(el);
+      var c = lin(L[i][2]);
+      for (var j = 0; j < 3; j++) Lc[i * 3 + j] = c[j] * L[i][3] * k;
+      Ls[i] = L[i][4];
+    }
+  }
+
+  window.livelyPropertyListener = function (name, val) {
+    propsReceived++;
+    if (/^colore/.test(name)) { P[name] = normColor(val); return; }
+    if (name === 'qualita') { P.qualita = +val; qualityLocked = P.qualita > 0; applyQuality(); return; }
+    if (name === 'diagnostica') { P.diagnostica = !!val; diag.style.display = P.diagnostica ? 'block' : 'none'; return; }
+    if (name === 'angolo') return;              // top-down view is fixed
+    if (name in P) P[name] = +val;
+  };
+
+  // ---------- camera ----------
+  var cam = { pos: [0, 0, 0], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], focal: 1 };
+  function buildCamera() {
+    var th = P.angolo * Math.PI / 180, D = 1.75, s = Math.sin(th), c = Math.cos(th);
+    var ty = 0.02;
+    cam.pos = [0, ty - D * s, D * c];
+    cam.fwd = [0, s, -c];
+    cam.right = [1, 0, 0];
+    cam.up = [0, c, s];
+    cam.focal = 0.5 / Math.tan(19 * Math.PI / 180);
+  }
+  // Screen point -> pool plane (z = 0).
+  function unproject(cx, cy) {
+    var H = window.innerHeight, W = window.innerWidth;
+    var u = (cx - W / 2) / H, v = -(cy - H / 2) / H;
+    var d = [0, 1, 2].map(function (i) { return cam.fwd[i] * cam.focal + u * cam.right[i] + v * cam.up[i]; });
+    if (d[2] > -0.05) d[2] = -0.05;
+    var t = -cam.pos[2] / d[2];
+    return [cam.pos[0] + d[0] * t, cam.pos[1] + d[1] * t];
+  }
+
+  // ---------- render size & automatic degradation ----------
+  var SCALES = [1.0, 0.8, 0.65, 0.5];
+  var level = 0, qualityLocked = false;
+  function applyQuality() { level = P.qualita > 0 ? P.qualita : level; resize(); }
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    var w = window.innerWidth * dpr, h = window.innerHeight * dpr;
+    var cap = 2200 / Math.max(w, 1);
+    var sc = SCALES[level] * Math.min(1, cap);
+    canvas.width = Math.max(2, Math.round(w * sc));
+    canvas.height = Math.max(2, Math.round(h * sc));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- pointer ----------
+  var ptr = { sx: window.innerWidth / 2, sy: window.innerHeight * 0.55, pressed: false, moves: 0, clicks: 0 };
+  function onMove(e) { ptr.sx = e.clientX; ptr.sy = e.clientY; ptr.moves++; lastMove = clock; }
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.addEventListener('pointermove', onMove, { passive: true });
+  function down(e) { if (e.clientX !== undefined) { ptr.sx = e.clientX; ptr.sy = e.clientY; } ptr.pressed = true; ptr.clicks++; lastMove = clock; }
+  function up() { ptr.pressed = false; }
+  document.addEventListener('mousedown', down, { passive: true });
+  document.addEventListener('pointerdown', down, { passive: true });
+  document.addEventListener('mouseup', up, { passive: true });
+  document.addEventListener('pointerup', up, { passive: true });
+  document.addEventListener('pointercancel', up, { passive: true });
+  window.addEventListener('blur', up);
+
+  // ---------- simulation ----------
+  function spring(v) { return { x: v, v: 0 }; }
+  var S = { rad: spring(0.12), amp: spring(0.04), sharp: spring(0.25), dome: spring(0.02), tilt: spring(0.4) };
+  var mag = { x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, init: false };
+  var clock = 0, lastMove = -100;
+  function space() { return 0.04 * 100 / Math.max(30, P.densita); }
+
+  function stepSpring(s, target, w, z, dt) {
+    s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * dt;
+    s.x += s.v * dt;
+  }
+  function update(dt) {
+    // Two frames with the same timestamp give dt = 0: the velocity would be 0/0
+    // and a single NaN would wipe out every spike for good.
+    if (!(dt > 1e-5)) return;
+    clock += dt;
+    buildCamera();
+    var pr = ptr.pressed;
+    var tRad = (pr ? P.raggioPremuto : P.raggioHover) / 100;
+    // Seen from straight above, slopes must stay readable (~45-60 deg), so heights scale with spacing.
+    var tAmp = space() * (0.15 + (pr ? P.altezzaPremuto : P.altezzaHover) / 100 * (pr ? 1.25 : 0.85));
+    var tSharp = (pr ? P.affilaturaPremuto : P.affilaturaHover) / 100;
+    var tTilt = 0.45 + tSharp * 0.65;
+    var tDome = tRad * (pr ? 0.3 : 0.22);
+    // Slow breathing so the scene never freezes, even with an idle mouse.
+    tAmp *= 1 + 0.05 * Math.sin(clock * 0.53) + 0.03 * Math.sin(clock * 0.211 + 1.3);
+    tRad *= 1 + 0.025 * Math.sin(clock * 0.37 + 0.4);
+    var z = 1 - P.rimbalzo / 100 * 0.8;
+    var w = TAU / 0.9;
+    stepSpring(S.rad, tRad, w, z, dt);
+    stepSpring(S.amp, tAmp, w * 1.25, z, dt);
+    stepSpring(S.sharp, tSharp, w * 1.1, z, dt);
+    stepSpring(S.dome, tDome, w * 0.8, z, dt);
+    stepSpring(S.tilt, tTilt, w * 1.1, z, dt);
+    S.rad.x = Math.max(0.02, S.rad.x); S.amp.x = Math.max(0, S.amp.x);
+
+    var g = unproject(ptr.sx, ptr.sy);
+    var idle = Math.min(1, Math.max(0, (clock - lastMove - 2) / 3));
+    var tx = g[0] + idle * 0.012 * Math.sin(clock * 0.31), ty = g[1] + idle * 0.009 * Math.sin(clock * 0.23 + 1);
+    if (!mag.init) { mag.x = tx; mag.y = ty; mag.init = true; }
+    var k = 30 - P.inerzia / 100 * 26;
+    var a = 1 - Math.exp(-k * dt);
+    var nx = mag.x + (tx - mag.x) * a, ny = mag.y + (ty - mag.y) * a;
+    mag.vx = (nx - mag.x) / dt; mag.vy = (ny - mag.y) / dt;
+    mag.x = nx; mag.y = ny;
+    var lx = -mag.vx * 0.5, ly = -mag.vy * 0.5, L = Math.hypot(lx, ly);
+    if (L > 0.35) { lx *= 0.35 / L; ly *= 0.35 / L; }
+    var b = 1 - Math.exp(-8 * dt);
+    mag.lx += (lx - mag.lx) * b; mag.ly += (ly - mag.ly) * b;
+    if (!isFinite(mag.x + mag.y + mag.lx + mag.ly)) { mag.x = tx; mag.y = ty; mag.lx = mag.ly = 0; }
+    for (var key in S) if (!isFinite(S[key].x + S[key].v)) { S[key].x = 0.05; S[key].v = 0; }
+  }
+
+  function render() {
+    buildLights(clock);
+    gl.uniform2f(U.uRes, canvas.width, canvas.height);
+    gl.uniform1f(U.uTime, clock);
+    gl.uniform3fv(U.uCam, cam.pos); gl.uniform3fv(U.uFwd, cam.fwd);
+    gl.uniform3fv(U.uRight, cam.right); gl.uniform3fv(U.uUp, cam.up);
+    gl.uniform1f(U.uFocal, cam.focal);
+    gl.uniform2f(U.uM, mag.x, mag.y);
+    gl.uniform1f(U.uRad, S.rad.x);
+    gl.uniform1f(U.uAmp, S.amp.x);
+    gl.uniform1f(U.uSharp, Math.min(1, Math.max(0, S.sharp.x)));
+    gl.uniform1f(U.uSpace, space());
+    gl.uniform1f(U.uDome, S.dome.x);
+    gl.uniform1f(U.uTilt, Math.max(0, S.tilt.x));
+    gl.uniform1f(U.uLeanK, 0.3 + P.inclinazione / 100 * 2.0);
+    gl.uniform2f(U.uLean, mag.lx, mag.ly);
+    gl.uniform3fv(U.uLd, Ld); gl.uniform3fv(U.uLc, Lc); gl.uniform1fv(U.uLs, Ls); gl.uniform3fv(U.uHor, Hor);
+    var f = lin(P.coloreFluido); gl.uniform3f(U.uFluid, f[0], f[1], f[2]);
+    gl.uniform1f(U.uRough, 0.004 + (1 - P.lucidita / 100) * 0.3);
+    gl.uniform1f(U.uIcon, P.zonaIcone / 100);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---------- loop ----------
+  var raf = 0, running = false, last = 0;
+  var fpsN = 0, fpsT = 0, fps = 0;
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    var dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
+    last = t;
+    var sub = Math.max(1, Math.ceil(dt / (1 / 120)));
+    for (var i = 0; i < sub; i++) update(dt / sub);
+    render();
+    fpsN++; fpsT += dt;
+    if (fpsT >= 2) {
+      fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
+      if (!qualityLocked && P.qualita === 0 && fps < 40 && level < SCALES.length - 1) { level++; resize(); }
+    }
+    if (P.diagnostica) writeDiag();
+  }
+  function start() { if (running) return; running = true; last = 0; raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+  function writeDiag() {
+    diag.textContent =
+      'fps: ' + fps.toFixed(0) + '   quality: ' + ['auto', 'high', 'medium', 'low'][P.qualita] + ' (scale ' + SCALES[level] + ')\n' +
+      'canvas: ' + canvas.width + 'x' + canvas.height + '   lighting: ' + (PRESETS[P.luci] ? PRESETS[P.luci].name : 'Custom') + '\n' +
+      'mouse moves: ' + ptr.moves + '   clicks: ' + ptr.clicks + '   held: ' + (ptr.pressed ? 'yes' : 'no') + '\n' +
+      'magnet r ' + S.rad.x.toFixed(3) + '  spikes ' + S.amp.x.toFixed(3) + '  sharp ' + S.sharp.x.toFixed(2) + '\n' +
+      'properties received: ' + propsReceived + '\n' +
+      'errors: ' + (window.__errors.length ? window.__errors[window.__errors.length - 1] : 'none');
+  }
+
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = typeof d === 'string' ? JSON.parse(d) : d;
+    if (s && s.IsPaused) stop(); else start();
+  };
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else start(); });
+
+  // Fixed-step hook for verification and preview capture.
+  window.__scene = {
+    stop: stop,
+    step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+    pointer: function (x, y, pressed) { ptr.sx = x; ptr.sy = y; lastMove = clock; if (pressed !== undefined) ptr.pressed = pressed; },
+    state: function () { return { rad: S.rad.x, amp: S.amp.x, sharp: S.sharp.x, mag: [mag.x, mag.y], level: level }; }
+  };
+
+  buildCamera();
+  start();
+})();
+</script>
+</body>
+</html>

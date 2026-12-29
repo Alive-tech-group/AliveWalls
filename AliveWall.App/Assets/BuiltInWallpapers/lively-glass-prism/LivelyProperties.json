@@ -1,0 +1,402 @@
+{
+ "labelRotation": {
+  "type": "label",
+  "value": "Rotation"
+ },
+ "modoRotazione": {
+  "type": "dropdown",
+  "value": 0,
+  "items": [
+   "Follow the cursor position",
+   "Trackball (cursor movement spins it)",
+   "Click and drag"
+  ],
+  "text": "Rotation mode",
+  "help": "Follow: the cursor position sets the angle (left-right turns it, up-down tilts it). Trackball: moving the cursor spins it further. Drag needs mouse clicks forwarded to the wallpaper."
+ },
+ "sensibilita": {
+  "type": "slider",
+  "value": 100,
+  "min": 20,
+  "max": 250,
+  "step": 5,
+  "text": "Sensitivity",
+  "help": "How much the prism turns for a given cursor movement."
+ },
+ "molla": {
+  "type": "slider",
+  "value": 50,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Responsiveness",
+  "help": "Low = heavy prism that drifts into place, high = snappy with a small bounce."
+ },
+ "attesaRiposo": {
+  "type": "slider",
+  "value": 6,
+  "min": 1,
+  "max": 60,
+  "step": 1,
+  "text": "Idle delay (s)",
+  "help": "Seconds without cursor movement before the prism starts drifting slowly on its own."
+ },
+ "derivaRiposo": {
+  "type": "slider",
+  "value": 30,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Idle drift",
+  "help": "How far the prism wanders when nobody touches the mouse. 0 = it stays still."
+ },
+ "labelLight": {
+  "type": "label",
+  "value": "Light source"
+ },
+ "luceX": {
+  "type": "slider",
+  "value": 0,
+  "min": -50,
+  "max": 150,
+  "step": 1,
+  "text": "Light source X (%)",
+  "help": "Horizontal position of the light source, in percent of the screen width. 0 = left edge, 100 = right edge; beyond that it is off screen."
+ },
+ "luceY": {
+  "type": "slider",
+  "value": 72,
+  "min": -50,
+  "max": 150,
+  "step": 1,
+  "text": "Light source Y (%)",
+  "help": "Vertical position of the light source, in percent of the screen height. 0 = top edge, 100 = bottom edge."
+ },
+ "luceZ": {
+  "type": "slider",
+  "value": 0,
+  "min": -150,
+  "max": 150,
+  "step": 1,
+  "text": "Light source Z (%)",
+  "help": "Depth of the light source, in percent of the screen height. Negative = behind the solid, positive = in front of it, toward you."
+ },
+ "mira": {
+  "type": "slider",
+  "value": 0,
+  "min": -100,
+  "max": 100,
+  "step": 1,
+  "text": "Aim offset",
+  "help": "Shifts the beam sideways so it hits a different spot of the prism."
+ },
+ "larghezzaRaggio": {
+  "type": "slider",
+  "value": 8,
+  "min": 2,
+  "max": 40,
+  "step": 1,
+  "text": "Beam width",
+  "help": "Width of the incoming beam, relative to the prism size."
+ },
+ "luminosita": {
+  "type": "slider",
+  "value": 60,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Brightness"
+ },
+ "foschia": {
+  "type": "slider",
+  "value": 35,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Haze",
+  "help": "How quickly the beams fade with distance, like light through dusty air."
+ },
+ "mostraSorgente": {
+  "type": "checkbox",
+  "value": true,
+  "text": "Show the light source glow"
+ },
+ "labelGlass": {
+  "type": "label",
+  "value": "Glass solid"
+ },
+ "forma": {
+  "type": "dropdown",
+  "value": 0,
+  "items": [
+   "Triangular pyramid (tetrahedron)",
+   "Square pyramid",
+   "Triangular prism"
+  ],
+  "text": "Shape",
+  "help": "The glass solid the light passes through."
+ },
+ "vetro": {
+  "type": "dropdown",
+  "value": 0,
+  "items": [
+   "Crown glass (n 1.52)",
+   "Dense flint glass (n 1.78)",
+   "Water (n 1.33)",
+   "Diamond (n 2.42)"
+  ],
+  "text": "Material",
+  "help": "Real refractive indices and dispersion. Denser materials bend light more and reach total internal reflection sooner."
+ },
+ "dispersione": {
+  "type": "slider",
+  "value": 250,
+  "min": 0,
+  "max": 500,
+  "step": 5,
+  "text": "Dispersion (%)",
+  "help": "100 = the real material. The default 250 spreads the colors wider than real glass so the spectrum reads at desktop scale."
+ },
+ "riflessiInterni": {
+  "type": "checkbox",
+  "value": true,
+  "text": "Partial internal reflections",
+  "help": "Traces the faint secondary beams reflected inside the glass (Fresnel). Total internal reflection is always traced."
+ },
+ "dimensionePrisma": {
+  "type": "slider",
+  "value": 42,
+  "min": 15,
+  "max": 80,
+  "step": 1,
+  "text": "Size (%)",
+  "help": "Height of the solid in percent of the screen height."
+ },
+ "prismaX": {
+  "type": "slider",
+  "value": 46,
+  "min": 10,
+  "max": 90,
+  "step": 1,
+  "text": "Solid X (%)"
+ },
+ "prismaY": {
+  "type": "slider",
+  "value": 50,
+  "min": 10,
+  "max": 90,
+  "step": 1,
+  "text": "Solid Y (%)"
+ },
+ "prospettiva": {
+  "type": "slider",
+  "value": 45,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Perspective",
+  "help": "0 = almost flat, 100 = strong wide-angle perspective."
+ },
+ "tintaVetro": {
+  "type": "color",
+  "value": "#a8c8ff",
+  "text": "Glass tint"
+ },
+ "opacitaVetro": {
+  "type": "slider",
+  "value": 50,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Glass visibility",
+  "help": "How much the glass body and its edges show."
+ },
+ "labelGrain": {
+  "type": "label",
+  "value": "Glass grain gradient"
+ },
+ "granaVetro": {
+  "type": "checkbox",
+  "value": true,
+  "text": "Grain gradient on the glass",
+  "help": "Paints each glass face with a grainy color gradient mapped onto the surface: it moves and stretches with the face, and its colors shift as the solid turns. Turn it off for plain clear glass."
+ },
+ "granaForza": {
+  "type": "slider",
+  "value": 70,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Gradient strength",
+  "help": "How opaque the grain gradient is over the glass."
+ },
+ "granaQuantita": {
+  "type": "slider",
+  "value": 30,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Grain amount",
+  "help": "How coarse the film grain is, on the glass and on the background."
+ },
+ "granaColore1": {
+  "type": "color",
+  "value": "#1a2a5c",
+  "text": "Gradient color 1 (deep)"
+ },
+ "granaColore2": {
+  "type": "color",
+  "value": "#4d7fbf",
+  "text": "Gradient color 2"
+ },
+ "granaColore3": {
+  "type": "color",
+  "value": "#dce8f6",
+  "text": "Gradient color 3 (highlight)"
+ },
+ "granaColore4": {
+  "type": "color",
+  "value": "#6a4a7c",
+  "text": "Gradient color 4 (accent)"
+ },
+ "labelColors": {
+  "type": "label",
+  "value": "Refracted light colors"
+ },
+ "palette": {
+  "type": "dropdown",
+  "value": 0,
+  "items": [
+   "Physical spectrum",
+   "Custom (use the colors below)",
+   "Sunset",
+   "Ice",
+   "Aurora",
+   "Neon"
+  ],
+  "text": "Palette",
+  "help": "Physical spectrum uses real wavelength colors. The five colors below are used only with Custom, ordered from the least bent (1) to the most bent (5)."
+ },
+ "colore1": {
+  "type": "color",
+  "value": "#ff2a2a",
+  "text": "Color 1 (least bent)"
+ },
+ "colore2": {
+  "type": "color",
+  "value": "#ffb000",
+  "text": "Color 2"
+ },
+ "colore3": {
+  "type": "color",
+  "value": "#39ff6a",
+  "text": "Color 3"
+ },
+ "colore4": {
+  "type": "color",
+  "value": "#2a7bff",
+  "text": "Color 4"
+ },
+ "colore5": {
+  "type": "color",
+  "value": "#b43cff",
+  "text": "Color 5 (most bent)"
+ },
+ "labelScene": {
+  "type": "label",
+  "value": "Scene"
+ },
+ "sfondo": {
+  "type": "color",
+  "value": "#06070b",
+  "text": "Background color (solid mode)"
+ },
+ "sfondoModo": {
+  "type": "dropdown",
+  "value": 1,
+  "items": [
+   "Solid color",
+   "Animated gradient"
+  ],
+  "text": "Background",
+  "help": "Animated gradient: soft colored clouds drifting slowly behind the prism, using the four colors below."
+ },
+ "sfondoColore1": {
+  "type": "color",
+  "value": "#0a1230",
+  "text": "Background base"
+ },
+ "sfondoColore2": {
+  "type": "color",
+  "value": "#2a4f8a",
+  "text": "Background color 2"
+ },
+ "sfondoColore3": {
+  "type": "color",
+  "value": "#a9c4e6",
+  "text": "Background color 3"
+ },
+ "sfondoColore4": {
+  "type": "color",
+  "value": "#3a2358",
+  "text": "Background color 4"
+ },
+ "sfondoVelocita": {
+  "type": "slider",
+  "value": 30,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Gradient speed"
+ },
+ "sfondoLuminosita": {
+  "type": "slider",
+  "value": 60,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Gradient brightness",
+  "help": "Lower values keep the gradient dark so the light beams stand out."
+ },
+ "granaSfondo": {
+  "type": "checkbox",
+  "value": true,
+  "text": "Background grain"
+ },
+ "bagliore": {
+  "type": "slider",
+  "value": 45,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Glow",
+  "help": "Soft bloom around bright light."
+ },
+ "zonaIcone": {
+  "type": "slider",
+  "value": 40,
+  "min": 0,
+  "max": 100,
+  "step": 1,
+  "text": "Icon area shade",
+  "help": "Darkens the top-left corner so desktop icons stay readable."
+ },
+ "qualita": {
+  "type": "dropdown",
+  "value": 0,
+  "items": [
+   "Auto",
+   "High",
+   "Medium",
+   "Low"
+  ],
+  "text": "Quality",
+  "help": "Auto lowers the detail if the frame rate drops. Choosing a level locks it."
+ },
+ "diagnostica": {
+  "type": "checkbox",
+  "value": false,
+  "text": "Show diagnostics",
+  "help": "Shows frame rate, received mouse events and properties on the wallpaper."
+ }
+}

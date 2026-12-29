@@ -1,0 +1,268 @@
+{
+  "lblStile": {
+    "type": "label",
+    "value": "Style"
+  },
+  "stile": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Custom (use the options below)",
+      "Wire",
+      "Ember",
+      "Mantis",
+      "Orchid",
+      "Tentacles",
+      "Ink",
+      "Constellation",
+      "Neon"
+    ],
+    "text": "Style",
+    "help": "A preset sets leg shape, body, feet, colors, segments, thickness and glow. Pick Custom to mix them yourself."
+  },
+  "galleria": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show style previews",
+    "help": "Puts all eight styles, walking, on the desktop so you can pick one from the menu above. Turn it off afterwards."
+  },
+  "formaZampe": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Straight segments",
+      "Tubes",
+      "Soft curves",
+      "Beads",
+      "Tapered",
+      "Dashed",
+      "Constellation"
+    ],
+    "text": "Leg shape"
+  },
+  "formaCorpo": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Rectangle",
+      "Diamond",
+      "Circle",
+      "Double",
+      "Head only",
+      "Hexagon"
+    ],
+    "text": "Body"
+  },
+  "piedi": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Rings",
+      "Dots",
+      "Crosshair",
+      "None"
+    ],
+    "text": "Feet"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Custom (colors below)",
+      "Wire blue",
+      "Ember",
+      "Mantis",
+      "Orchid",
+      "Ice",
+      "Gold",
+      "Neon",
+      "Monochrome"
+    ],
+    "text": "Palette"
+  },
+  "lblMov": {
+    "type": "label",
+    "value": "Movement"
+  },
+  "velocita": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Speed",
+    "help": "How fast it runs after the cursor."
+  },
+  "inerzia": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Inertia",
+    "help": "Low = snaps into motion; high = heavy, slow to start and stop."
+  },
+  "distanza": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 300,
+    "step": 5,
+    "text": "Distance from cursor",
+    "help": "How many pixels away it stops (0 = climbs right onto it)."
+  },
+  "vagabonda": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Wander when the mouse is idle",
+    "help": "After the wait it roams on its own, slowly, away from the desktop icons."
+  },
+  "attesa": {
+    "type": "slider",
+    "value": 6,
+    "min": 1,
+    "max": 60,
+    "step": 1,
+    "text": "Wait before wandering (s)"
+  },
+  "lblCorpo": {
+    "type": "label",
+    "value": "Spider"
+  },
+  "zampe": {
+    "type": "slider",
+    "value": 8,
+    "min": 2,
+    "max": 14,
+    "step": 2,
+    "text": "Legs"
+  },
+  "segmenti": {
+    "type": "slider",
+    "value": 3,
+    "min": 2,
+    "max": 8,
+    "step": 1,
+    "text": "Segments per leg",
+    "help": "With Soft curves or Beads, 5-8 segments give you tentacles."
+  },
+  "taglia": {
+    "type": "slider",
+    "value": 100,
+    "min": 40,
+    "max": 250,
+    "step": 5,
+    "text": "Size (%)"
+  },
+  "passo": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Stride length",
+    "help": "Low = quick little steps; high = long, sparse strides."
+  },
+  "asimmetria": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Irregularity",
+    "help": "Identical legs (0) or legs of different lengths and angles."
+  },
+  "rigenera": {
+    "type": "button",
+    "value": "Regenerate",
+    "text": "New spider",
+    "help": "Reshuffles leg lengths and angles."
+  },
+  "lblAspetto": {
+    "type": "label",
+    "value": "Colors (with the Custom palette)"
+  },
+  "colZampe": {
+    "type": "color",
+    "value": "#6C6CF5",
+    "text": "Legs"
+  },
+  "colGiunture": {
+    "type": "color",
+    "value": "#FFFFFF",
+    "text": "Joints"
+  },
+  "colAnelli": {
+    "type": "color",
+    "value": "#1F2FA8",
+    "text": "Foot rings"
+  },
+  "colCorpo": {
+    "type": "color",
+    "value": "#96DCC4",
+    "text": "Body"
+  },
+  "colTesta": {
+    "type": "color",
+    "value": "#F8D8E9",
+    "text": "Head"
+  },
+  "colSfondo": {
+    "type": "color",
+    "value": "#000000",
+    "text": "Background"
+  },
+  "spessore": {
+    "type": "slider",
+    "value": 15,
+    "min": 5,
+    "max": 50,
+    "step": 1,
+    "text": "Line thickness",
+    "help": "In tenths of a pixel."
+  },
+  "bagliore": {
+    "type": "slider",
+    "value": 30,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glow"
+  },
+  "griglia": {
+    "type": "slider",
+    "value": 10,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Background grid"
+  },
+  "scia": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Footprint trail",
+    "help": "How long the rings of the steps just taken stay visible."
+  },
+  "lblSistema": {
+    "type": "label",
+    "value": "System"
+  },
+  "qualita": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Eco (30 fps)",
+      "Smooth (monitor rate)"
+    ],
+    "text": "Quality"
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Diagnostics",
+    "help": "Box in the bottom-right corner: fps, mouse, properties, errors."
+  }
+}

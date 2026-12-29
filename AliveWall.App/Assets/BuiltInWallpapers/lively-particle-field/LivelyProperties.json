@@ -1,0 +1,253 @@
+{
+  "l1": {
+    "type": "label",
+    "value": "Character"
+  },
+  "carattere": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Dust",
+      "Fluid",
+      "Swarm",
+      "Sparks"
+    ],
+    "text": "Preset",
+    "help": "Ricarica in blocco tutti i parametri qui sotto. I numeri mostrati nel pannello non si aggiornano, ma la scena si': da li' in poi ogni slider che tocchi sovrascrive il preset."
+  },
+  "l2": {
+    "type": "label",
+    "value": "Mouse interaction"
+  },
+  "modo": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Push along movement",
+      "Radial repulsion",
+      "Attraction"
+    ],
+    "text": "Mode",
+    "help": "Con la spinta l'energia si deposita solo mentre muovi, e resta dove l'hai lasciata. Le altre due agiscono in continuo finche' il cursore e' sul desktop."
+  },
+  "forza": {
+    "type": "slider",
+    "value": 0.55,
+    "min": 0,
+    "max": 3,
+    "step": 0.01,
+    "text": "Strength"
+  },
+  "raggio": {
+    "type": "slider",
+    "value": 0.2,
+    "min": 0.02,
+    "max": 0.5,
+    "step": 0.005,
+    "text": "Radius"
+  },
+  "memoria": {
+    "type": "slider",
+    "value": 0.93,
+    "min": 0.8,
+    "max": 0.995,
+    "step": 0.001,
+    "text": "Memory",
+    "help": "Quanto lentamente decade il campo di forze. Alto: il movimento continua per secondi dopo che ti sei fermato. Basso: ritorno a riposo immediato."
+  },
+  "l3": {
+    "type": "label",
+    "value": "Motion at rest"
+  },
+  "curlForza": {
+    "type": "slider",
+    "value": 0.085,
+    "min": 0,
+    "max": 0.6,
+    "step": 0.005,
+    "text": "Current (curl noise)",
+    "help": "E' cio' che tiene vivo il campo quando nessuno tocca il mouse. A zero le particelle si fermano e il wallpaper sembra rotto."
+  },
+  "curlScala": {
+    "type": "slider",
+    "value": 2.2,
+    "min": 0.5,
+    "max": 8,
+    "step": 0.1,
+    "text": "Current scale"
+  },
+  "ritorno": {
+    "type": "slider",
+    "value": 0.07,
+    "min": 0,
+    "max": 0.4,
+    "step": 0.005,
+    "text": "Return home",
+    "help": "Richiama ogni particella verso la posizione da cui e' partita."
+  },
+  "attrito": {
+    "type": "slider",
+    "value": 0.945,
+    "min": 0.85,
+    "max": 0.995,
+    "step": 0.001,
+    "text": "Friction"
+  },
+  "l4": {
+    "type": "label",
+    "value": "Appearance"
+  },
+  "gradiente": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Gold dust",
+      "Ice",
+      "Embers",
+      "Nebula",
+      "Algae",
+      "Copper",
+      "Neon",
+      "Sunset",
+      "Graphite",
+      "Abyss"
+    ],
+    "text": "Gradient",
+    "help": "Imposta in blocco i tre colori qui sotto. Da li' in poi ogni colore che tocchi sovrascrive il gradiente scelto. I numeri nel pannello non si aggiornano, la scena si'."
+  },
+  "cambioGradiente": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Manual",
+      "Automatic, in order",
+      "Automatic, random"
+    ],
+    "text": "Gradient change",
+    "help": "In automatico il wallpaper passa da solo al gradiente successivo (o a uno a caso) ogni tot secondi, con una dissolvenza di qualche secondo. I tre colori qui sotto vengono sovrascritti a ogni cambio: per fissarli a mano torna su Manuale."
+  },
+  "intervalloGradiente": {
+    "type": "slider",
+    "value": 90,
+    "min": 10,
+    "max": 600,
+    "step": 5,
+    "text": "Every (seconds)",
+    "help": "Quanto dura ogni gradiente prima del cambio automatico. Sotto i 30 secondi diventa un'insegna; fra 90 e 300 si nota solo se ci fai attenzione."
+  },
+  "coloreLento": {
+    "type": "color",
+    "value": "#28304d",
+    "text": "Slow particle colour"
+  },
+  "coloreMedio": {
+    "type": "color",
+    "value": "#7a6f8e",
+    "text": "Medium particle colour"
+  },
+  "coloreVeloce": {
+    "type": "color",
+    "value": "#ffe6bc",
+    "text": "Fast particle colour"
+  },
+  "derivaColore": {
+    "type": "slider",
+    "value": 15,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Hue drift",
+    "help": "I tre colori ruotano lentamente di tinta, insieme, senza cambiare luminosita'. A 100 fanno un giro completo in un minuto e mezzo, a 15 in dieci minuti, a 0 stanno fermi."
+  },
+  "luminosita": {
+    "type": "slider",
+    "value": 1,
+    "min": 0.2,
+    "max": 3,
+    "step": 0.05,
+    "text": "Brightness",
+    "help": "E' l'esposizione della passata finale, non piu' l'alpha delle particelle: l'accumulo e' in virgola mobile, quindi alzarla tira fuori dettaglio dalle zone scure invece di bruciare quelle chiare. I nuclei piu' densi sbiancano da soli, come in una fotografia."
+  },
+  "nitidezza": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Sharpness",
+    "help": "Forma del singolo punto: a zero una gaussiana morbida, a cento un disco pieno con il bordo di un pixel. L'energia resta uguale, quindi cambia la grana e non la luminosita'. Per punti davvero netti abbassa anche il bagliore."
+  },
+  "bagliore": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Bloom",
+    "help": "Alone diffuso attorno ai nuclei piu' luminosi, calcolato a un quarto di risoluzione con una soglia morbida: prende solo le creste, non alza il fondo. E' la prima cosa che la qualita' automatica spegne."
+  },
+  "vignetta": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Vignette",
+    "help": "Scurisce verso i bordi. Serve a dare centro all'immagine e a tenere piu' calmi gli angoli, dove passano le finestre."
+  },
+  "scia": {
+    "type": "slider",
+    "value": 0.1,
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "text": "Trail"
+  },
+  "zonaIcone": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Darken the icon area",
+    "help": "Abbassa la luminosita' nell'angolo in alto a sinistra, dove Windows tiene le icone del desktop. La pozza di luce del fondo sta gia' in basso a destra apposta."
+  },
+  "l5": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "densita": {
+    "type": "dropdown",
+    "value": 2,
+    "items": [
+      "65,536",
+      "262,144",
+      "1,048,576",
+      "4,194,304"
+    ],
+    "text": "Particles"
+  },
+  "dimensione": {
+    "type": "slider",
+    "value": 8,
+    "min": 1,
+    "max": 24,
+    "step": 0.5,
+    "text": "Sprite size",
+    "help": "E' la leva che pesa di piu' sulla GPU, molto piu' del numero di particelle. Se scatta, abbassa prima questa. La misura e' riferita a 1080p e viene riscalata sull'altezza dello schermo, cosi' la grana dell'immagine e' la stessa su un portatile e su un 4K."
+  },
+  "autoQualita": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Automatic quality",
+    "help": "Se non tiene i 40 fps abbassa da solo: prima spegne il bagliore, poi rimpicciolisce le sprite, poi dirada. Scende soltanto, e si disattiva appena tocchi bagliore, dimensione o densita'."
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show the diagnostics panel",
+    "help": "Scrive in alto a sinistra particelle, fps, risoluzione, stato del bagliore, passo della degradazione ed eventuali errori degli shader. Serve per capire cosa succede sul PC vero, dove non c'e' nessuna console."
+  },
+  "risemina": {
+    "type": "button",
+    "value": "Risemina",
+    "text": "Reseed"
+  }
+}

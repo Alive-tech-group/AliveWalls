@@ -1,0 +1,261 @@
+{
+  "labelGalassia": {
+    "type": "label",
+    "value": "Galaxy"
+  },
+  "galassia": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Milky Way",
+      "Andromeda (M31)",
+      "Whirlpool (M51)",
+      "Pinwheel (M101)",
+      "NGC 1300",
+      "Sombrero (M104)",
+      "Centaurus A",
+      "Black Eye (M64)",
+      "Hoag's Object",
+      "Cartwheel",
+      "Antennae",
+      "Mice",
+      "Stephan's Quintet",
+      "Messier 87",
+      "Cigar (M82)"
+    ],
+    "text": "Galaxy",
+    "help": "Which galaxy to show. Switching fades through black."
+  },
+  "tour": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Tour all galaxies",
+    "help": "Move on to the next galaxy on a timer."
+  },
+  "tourMin": {
+    "type": "slider",
+    "value": 8,
+    "min": 1,
+    "max": 60,
+    "step": 1,
+    "text": "Minutes per galaxy",
+    "help": "How long the tour stays on each galaxy."
+  },
+  "nome": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Show name",
+    "help": "A small caption with the name and distance, bottom right."
+  },
+  "labelColore": {
+    "type": "label",
+    "value": "Color"
+  },
+  "spettro": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Natural",
+      "Interstellar",
+      "Prism",
+      "Ice",
+      "Amethyst",
+      "Chlorophyll",
+      "Ember",
+      "Cobalt",
+      "Void"
+    ],
+    "text": "Spectrum",
+    "help": "Three anchor colors: old stars, young stars, glowing gas."
+  },
+  "tonalita": {
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 360,
+    "step": 1,
+    "text": "Hue shift",
+    "help": "Rotates the whole spectrum around the color wheel."
+  },
+  "ciclo": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Cycle hue slowly",
+    "help": "One full turn of the color wheel every two minutes."
+  },
+  "saturazione": {
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 200,
+    "step": 1,
+    "text": "Saturation"
+  },
+  "labelLuce": {
+    "type": "label",
+    "value": "Light"
+  },
+  "luminosita": {
+    "type": "slider",
+    "value": 88,
+    "min": 20,
+    "max": 200,
+    "step": 1,
+    "text": "Brightness"
+  },
+  "luceDiffusa": {
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Smooth light",
+    "help": "Share of the light that glows smoothly instead of as separate stars. Lower it for a grainier, all-particle look."
+  },
+  "alone": {
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Outer glow",
+    "help": "A wide, even glow around the whole galaxy."
+  },
+  "dimStelle": {
+    "type": "slider",
+    "value": 106,
+    "min": 40,
+    "max": 250,
+    "step": 1,
+    "text": "Star size",
+    "help": "Size of each star particle and of the glowing gas knots."
+  },
+  "doppler": {
+    "type": "slider",
+    "value": 33,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Doppler tint",
+    "help": "The side of the disk turning toward you gets cooler, the other side warmer."
+  },
+  "bagliore": {
+    "type": "slider",
+    "value": 43,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Bloom"
+  },
+  "polvere": {
+    "type": "slider",
+    "value": 128,
+    "min": 0,
+    "max": 200,
+    "step": 1,
+    "text": "Dust",
+    "help": "How dark the dust lanes are."
+  },
+  "stelle": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Background stars"
+  },
+  "bucoNero": {
+    "type": "slider",
+    "value": 34,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Black hole",
+    "help": "Size of the lensing black hole at the nucleus. 0 turns it off."
+  },
+  "labelMoto": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "velocita": {
+    "type": "slider",
+    "value": 300,
+    "min": 0,
+    "max": 300,
+    "step": 1,
+    "text": "Rotation speed",
+    "help": "Every star orbits on its own: the inner disk turns faster than the outer disk, while the arms keep their shape."
+  },
+  "deriva": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Slow camera drift"
+  },
+  "cursore": {
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor rotation",
+    "help": "How far the view turns toward the mouse. Needs Lively Input set to Mouse."
+  },
+  "trascina": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Drag to orbit the galaxy",
+    "help": "Click and drag to turn around the galaxy; let go while moving to give it a spin. Double click goes back to the starting view. Needs Lively Input set to Mouse."
+  },
+  "labelMusica": {
+    "type": "label",
+    "value": "Music"
+  },
+  "reattivita": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "Bass lights the nucleus, the jets and the accretion disk; treble makes the stars twinkle."
+  },
+  "lampo": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat flash",
+    "help": "Star-forming knots flash on the beat."
+  },
+  "labelResa": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "qualita": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Eco",
+      "Balanced",
+      "Detail"
+    ],
+    "text": "Quality",
+    "help": "Choosing a level turns off the automatic step-down."
+  },
+  "zonaIcone": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon area darkening",
+    "help": "Keeps the top-left corner calm behind the desktop icons."
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Diagnostics",
+    "help": "Shows what Lively is sending: audio, mouse, properties, errors."
+  }
+}

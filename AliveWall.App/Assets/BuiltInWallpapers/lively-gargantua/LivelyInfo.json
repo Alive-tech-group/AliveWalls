@@ -1,0 +1,23 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Gargantua",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A supermassive black hole raytraced in real time: light from the accretion disk bends over and under the event horizon, and the cursor orbits the camera around it.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "space",
+                 "blackhole",
+                 "webgl",
+                 "interactive",
+                 "audio"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-gargantua"
+}

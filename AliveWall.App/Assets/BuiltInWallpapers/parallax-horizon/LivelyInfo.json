@@ -1,0 +1,12 @@
+{
+  "AppVersion": "1.0.0",
+  "Id": "builtin-parallax-horizon",
+  "Title": "Parallax Horizon",
+  "Desc": "Interactive multi-layer 3D depth landscape that tilts smoothly with your cursor.",
+  "Author": "Alive Tech Group",
+  "License": "MIT",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "",
+  "AccentHex": "#FB923C"
+}

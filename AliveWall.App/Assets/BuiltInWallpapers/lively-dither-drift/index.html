@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dither Drift</title>
+<script>
+  // Registered before anything else: a fatal error must stay visible, not become a black screen.
+  window.__errors = [];
+  window.addEventListener('error', function (e) {
+    window.__errors.push((e.message || 'error') + (e.lineno ? ' @' + e.lineno : ''));
+    var b = document.getElementById('errbar');
+    if (b) { b.style.display = 'block'; b.textContent = 'ERROR: ' + window.__errors.join(' | '); }
+  });
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f2e25; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+        image-rendering: pixelated; image-rendering: crisp-edges; }
+  #diag { position: fixed; right: 16px; top: 16px; display: none; z-index: 5;
+          font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #dfe;
+          background: rgba(0,0,0,.62); padding: 10px 12px; border-radius: 6px;
+          white-space: pre; pointer-events: none; }
+  #errbar { position: fixed; left: 0; right: 0; bottom: 0; display: none; z-index: 6;
+            background: #b3261e; color: #fff; font: 12px/1.4 ui-monospace, Menlo, monospace;
+            padding: 6px 10px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="diag"></div>
+<div id="errbar"></div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2  uRes;       // render target in (low-res) pixels
+uniform float uScale;     // pixels per scene unit (scene is 1000 units tall)
+uniform float uT;
+uniform sampler2D uBoatTex; // R = luminance, G = boat mask, B = shadow, A = lantern
+uniform vec4  uBoat;      // centre x, y, width, height (units)
+uniform vec3  uBob;       // dx, dy, angle
+uniform vec4  uRip[12];   // x, y, birth time, amplitude
+uniform vec3  uP0; uniform vec3 uP1; uniform vec3 uP2; uniform vec3 uP3; uniform vec3 uP4;
+uniform vec3  uLight;     // day, sunset, night weights
+uniform vec4  uK;         // rings, streaks, glints, icon shade
+uniform vec2  uK2;        // ripple strength, contrast
+uniform vec2  uMoon;      // glint column x (units), sun corner x
+uniform vec2  uHull;      // hull centre (units)
+uniform vec2  uLamp;      // lantern (units)
+uniform float uLampOn;
+uniform vec3  uWarm;
+uniform vec4  uWL;        // extra sink (world), -, image drop (texture px), texture size
+uniform sampler2D uHeightTex; // R = height above water, (h + 300) / 1000
+uniform vec4  uBirdA[8];  // x, y (feet when perched, body when flying), facing, flying
+uniform vec4  uBirdB[8];  // wing phase, scale (units per bird unit), alive, hop
+uniform vec4  uFlag;      // luff top xy, luff bottom xy (units)
+uniform vec2  uFlagTip;   // tip at rest (units)
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = r * p * 2.03 + 11.7; a *= 0.5; }
+  return s;
+}
+float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float bayer8(vec2 a) { return bayer4(0.5 * a) * 0.25 + bayer2(a); }
+
+vec3 pal(float i) {
+  if (i < 0.5) return uP0;
+  if (i < 1.5) return uP1;
+  if (i < 2.5) return uP2;
+  if (i < 3.5) return uP3;
+  return uP4;
+}
+
+float sdEll(vec2 p, vec2 r) { return (length(p / r) - 1.0) * min(r.x, r.y); }
+float sdCap(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+vec2 rot2(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+// a small bird in "bird units" (about 20 long), facing +x.
+// Returns (distance, luminance): shaded like the boat, lit from the upper right.
+void layer(inout vec2 r, float d, float lum) { if (d < 0.0) r.y = lum; r.x = min(r.x, d); }
+vec2 birdShade(vec2 p, float flying, float phase) {
+  vec2 r = vec2(1e5, 0.0);
+  if (flying < 0.5) {
+    vec2 bc = rot2(p - vec2(0.0, 6.0), 0.35);
+    float body = sdEll(bc, vec2(6.5, 4.0));
+    // belly light, back darker, a touch brighter toward the light
+    float bodyL = mix(0.95, 0.56, smoothstep(-3.5, 3.5, bc.y)) + 0.08 * smoothstep(-6.0, 6.0, bc.x);
+    layer(r, sdCap(p, vec2(-4.5, 4.2), vec2(-10.5, 1.0), 1.3), mix(0.5, 0.36, smoothstep(-4.5, -10.5, p.x)));   // tail
+    layer(r, sdCap(p, vec2(0.4, 2.6), vec2(0.7, 0.0), 0.5), 0.4);                                            // leg
+    layer(r, body, bodyL);
+    vec2 wc = rot2(p - vec2(-1.4, 6.8), 0.4);
+    layer(r, sdEll(wc, vec2(5.2, 2.5)), mix(0.64, 0.4, smoothstep(3.0, -5.0, wc.x)) + 0.06 * smoothstep(-2.5, 2.5, wc.y)); // folded wing
+    float head = length(p - vec2(4.8, 10.4)) - 3.0;
+    layer(r, head, mix(0.72, 0.93, smoothstep(8.5, 12.8, p.y)));
+    layer(r, length(p - vec2(5.9, 11.0)) - 0.75, 0.08);                                                      // eye
+    layer(r, sdCap(p, vec2(7.2, 10.6), vec2(9.4, 10.1), 0.65), 0.78);                                        // beak
+  } else {
+    float f = sin(phase);
+    vec2 w2 = vec2(0.2, 9.0 * f), w1 = vec2(-4.0, 12.0 * f);
+    // far wing first (darker), then body, near wing on top
+    layer(r, sdCap(p, vec2(1.5, 0.9), w2, 1.2), mix(0.58, 0.36, clamp(abs(p.y - 0.9) / 9.0, 0.0, 1.0)));
+    layer(r, sdCap(p, vec2(-5.0, 0.0), vec2(-11.0, -0.9), 1.1), 0.45);
+    float body = sdEll(p, vec2(6.5, 2.8));
+    layer(r, body, mix(0.95, 0.58, smoothstep(-2.4, 2.4, p.y)) + 0.06 * smoothstep(-6.0, 6.0, p.x));
+    layer(r, length(p - vec2(6.4, 0.9)) - 2.6, mix(0.72, 0.92, smoothstep(-1.0, 3.2, p.y)));
+    layer(r, length(p - vec2(7.4, 1.5)) - 0.65, 0.08);
+    layer(r, sdCap(p, vec2(8.6, 0.9), vec2(10.4, 0.6), 0.55), 0.78);
+    layer(r, sdCap(p, vec2(-0.5, 0.9), w1, 1.5), mix(0.78, 0.46, clamp(abs(p.y - 0.9) / 12.0, 0.0, 1.0)));
+  }
+  // soft darker rim so the outline reads against the water
+  r.y *= mix(0.76, 1.0, smoothstep(0.0, 1.6, -r.x));
+  return r;
+}
+
+void main() {
+  vec2 q = gl_FragCoord.xy / uScale;          // scene units, y up
+  float t = uT;
+  float day = uLight.x, sunset = uLight.y, night = uLight.z;
+
+  // ---------- water: long horizontal streaks + fine weave ----------
+  vec2 sp = q * vec2(0.0045, 0.055) + vec2(t * 0.018, t * 0.004);
+  float streak = fbm(sp);
+  float weave  = vnoise(q * vec2(0.022, 0.42) + vec2(t * 0.06, 0.0));
+  float h = (streak - 0.5) * 0.9 * uK.y + (weave - 0.5) * 0.35 * uK.y;
+
+  // ---------- concentric rings around the boat ----------
+  vec2 d = q - uHull;
+  float e = length(vec2(d.x * 0.52, d.y));
+  float warp = fbm(q * 0.004 + vec2(t * 0.025, -t * 0.012));
+  e += (warp - 0.5) * 140.0;
+  float ph = e * 0.03 - t * 0.42;
+  float band = pow(0.5 + 0.5 * sin(ph), 7.0);
+  float broken = 0.45 + 0.9 * vnoise(q * vec2(0.012, 0.06) + vec2(t * 0.05, 0.0));
+  float env = smoothstep(uBoat.w * 0.2, uBoat.w * 0.5, e) * exp(-e / 1100.0);
+  float rings = band * broken * env;
+  h += sin(ph) * env * 0.25;
+
+  // ---------- cursor ripples ----------
+  float rip = 0.0;
+  for (int i = 0; i < 12; i++) {
+    vec4 r = uRip[i];
+    float age = t - r.z;
+    if (age < 0.0 || age > 7.0 || r.w <= 0.0) continue;
+    vec2 rd = q - r.xy;
+    float rr = length(vec2(rd.x * 0.6, rd.y));
+    rr += (vnoise(q * 0.01 + r.xy) - 0.5) * 30.0;
+    float front = age * 150.0;
+    float x = (rr - front) / (16.0 + age * 7.0);
+    float pk = exp(-x * x) * r.w * exp(-age * 0.6) * smoothstep(0.0, 0.3, age);
+    rip += pk * (0.6 + 0.4 * sin((rr - front) * 0.12));
+  }
+  rip = min(rip * uK2.x, 1.1);
+
+  // ---------- light ----------
+  float L = 0.30 + h * 0.13;
+  L += rings * 0.40 * uK.x;
+  L += rip * 0.3;
+
+  // sun (day / sunset) from the top-right corner, well away from the icons
+  vec2 scr = gl_FragCoord.xy / uRes;
+  vec2 sc = vec2((scr.x - 1.0) * uRes.x / uRes.y, scr.y - 1.0);
+  float glow = exp(-length(sc * vec2(1.0, 1.25)) * 2.2);
+  L += glow * (0.30 * day + 0.34 * sunset);
+  float spark = step(0.74, vnoise(q * vec2(0.035, 0.24) + vec2(t * 0.1, t * 0.25)));
+  L += spark * glow * 0.35 * (day + sunset) * uK.z;
+
+  // moon reflection (night): same build as the lantern's, a narrow broken trail of shimmering
+  // dashes, strongest toward the moon at the top and looser and wider further down
+  float mBelow = max(0.0, 1000.0 - q.y);
+  float mdx = q.x - uMoon.x + sin(q.y * 0.006 + t * 0.3) * 10.0;
+  float mShim = vnoise(q * vec2(0.03, 0.2) + vec2(t * 0.08, t * 0.5));
+  float mCore = exp(-abs(mdx) / (22.0 + mBelow * 0.055));
+  float mFade = 0.3 + 0.7 * exp(-mBelow / 650.0);
+  float cool = mCore * mFade * smoothstep(0.5, 0.8, mShim) * 0.55 * night * uK.z;   // silver dither, like the lantern's warm one
+  // the same moonlight catches the bright parts of the rest of the sea: ring crests, streaks, ripples.
+  // Strongest near the trail, fading toward the edges, broken up so it glitters instead of glowing.
+  float crest = smoothstep(0.36, 0.52, L);
+  float seaShim = smoothstep(0.4, 0.75, vnoise(q * vec2(0.024, 0.16) + vec2(-t * 0.06, t * 0.4)));
+  float seaMoon = crest * seaShim * (0.14 + 0.3 * exp(-abs(mdx) / 520.0)) * mFade * night * uK.z;
+  cool = max(cool, seaMoon);
+  L += cool * 0.12 + exp(-abs(mdx) / 90.0) * mFade * 0.035 * night + crest * 0.04 * night;
+  // reflected stars
+  vec2 cell = floor(gl_FragCoord.xy / 2.0);
+  float hs = hash(cell * 0.713 + 17.3);
+  float star = step(0.9975, hs) * step(0.55, sin(t * 2.3 + hash(cell + 4.1) * 60.0));
+  L += star * 0.35 * night * uK.z;
+
+  // ---------- boat shadow / reflection, refracted by the surface ----------
+  vec2 bgrad = vec2(vnoise(q * vec2(0.01, 0.06) + t * 0.1), vnoise(q * vec2(0.01, 0.06) - t * 0.1)) - 0.5;
+  vec2 lp = q - uBoat.xy - uBob.xy;
+  float ca = cos(-uBob.z), sa = sin(-uBob.z);
+  lp = mat2(ca, sa, -sa, ca) * lp;
+  vec2 buv = lp / uBoat.zw + 0.5;
+  vec2 suv = buv + bgrad * vec2(0.03, 0.05) + vec2(0.0, (rip + h) * 0.02 + uWL.z / uWL.w);
+  float shadow = 0.0;
+  if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0)
+    shadow = texture2D(uBoatTex, vec2(suv.x, 1.0 - suv.y)).b;
+  L *= 1.0 - 0.55 * shadow * (1.0 - smoothstep(10.0, 110.0, uWL.x));   // the halo belongs to the hull, gone once it sinks
+
+  // lantern: a warm halo and a long broken reflection below it
+  vec2 ld = q - uLamp;
+  float halo = exp(-length(ld) / 26.0);
+  float shim = vnoise(q * vec2(0.03, 0.2) + vec2(t * 0.08, t * 0.5));
+  float below = max(0.0, -ld.y);
+  float refl = exp(-abs(ld.x) / (16.0 + below * 0.04)) * exp(-below / 260.0) * step(30.0, below) * smoothstep(0.45, 0.75, shim);
+  float warm = uLampOn * (halo * 0.9 + refl * 0.8);
+  L += warm * 0.35;
+
+  // ---------- the boat itself ----------
+  // the model carries its height above water per pixel: below the surface it dissolves into the
+  // dithered water, and extra sinking drops the image while the surface stays put
+  vec2 t0 = vec2(buv.x, 1.0 - buv.y);
+  vec2 ts = t0 - vec2(0.0, uWL.z / uWL.w);
+  if (ts.x > 0.0 && ts.x < 1.0 && ts.y > 0.0 && ts.y < 1.0) {
+    vec4 b = texture2D(uBoatTex, ts);
+    float hz = texture2D(uHeightTex, ts).r * 1000.0 - 300.0;
+    float under = uWL.x - hz - (h + rip) * 14.0;
+    float vis = 1.0 - 0.8 * smoothstep(-6.0, 50.0, under) - 0.2 * smoothstep(50.0, 260.0, under);
+    float bl = b.r * mix(1.0, 0.62, night) * mix(1.0, 0.94, sunset);
+    bl = mix(bl, L * 0.58, smoothstep(-6.0, 40.0, under));
+    // light on the parts still above water: a rim on the edges facing the light (upper right),
+    // a little specular on the brightest faces, and the lantern's glow on what is close to it
+    float dryK = 1.0 - smoothstep(-4.0, 6.0, under);
+    float mUp = texture2D(uBoatTex, ts + vec2(0.0032, -0.0052)).g;
+    float rim = b.g * (1.0 - mUp) * dryK;
+    // moonlight comes from above, over the reflected trail: only edges facing up catch it,
+    // and less the further they are from the trail
+    float mTop = texture2D(uBoatTex, ts + vec2(0.0008, -0.0062)).g;
+    float moonRim = b.g * (1.0 - mTop) * dryK * exp(-abs(q.x - uMoon.x) / 260.0) * smoothstep(250.0, 900.0, q.y + 350.0);
+    float spec = smoothstep(0.78, 0.97, b.r) * b.g * dryK;
+    bl += rim * 0.22 * (1.0 - night) + moonRim * 0.1 * night + spec * 0.1 * (day + sunset);
+    L = mix(L, bl + 0.04, b.g * vis);
+    L += b.g * 0.28 * (1.0 - smoothstep(0.0, 9.0, abs(under)));   // wet line where it meets the water
+    warm = max(warm * (1.0 - b.g * vis), b.a * uLampOn * step(under, 0.0));
+    cool *= 1.0 - b.g * vis;
+    cool = max(cool, moonRim * 0.38 * night);
+    float lampNear = exp(-length(q - uLamp) / 70.0);
+    warm = max(warm, lampNear * uLampOn * b.g * dryK * 0.7);
+  }
+
+  // ---------- the pennant, waving from the masthead ----------
+  {
+    vec2 fa = uFlag.xy, fb = uFlag.zw, fm = 0.5 * (fa + fb);
+    vec2 ax = uFlagTip - fm;
+    float flen = length(ax) * (0.93 + 0.07 * sin(t * 3.1) + 0.03 * sin(t * 7.3));
+    ax = normalize(ax);
+    vec2 ay = vec2(-ax.y, ax.x);
+    float hh0 = 0.5 * abs(dot(fa - fb, ay));
+    vec2 fp = q - fm;
+    float fu = dot(fp, ax) / flen, fv = dot(fp, ay);
+    if (fu > -0.05 && fu < 1.05 && abs(fv) < hh0 * 3.0) {
+      float ph = fu * 7.0 - t * 8.5;
+      float wav = (sin(ph) * 0.16 + sin(fu * 13.0 - t * 13.0) * 0.05) * flen * fu;
+      float hh = hh0 * (1.0 - fu * 0.92) * (0.85 + 0.15 * cos(ph));        // folds pinch the width
+      float jag = fu > 0.72 ? (vnoise(vec2(fv * 0.4, floor(t * 6.0))) - 0.2) * 0.22 : 0.0;
+      float dv = abs(fv - wav) - hh;
+      float du = max(-fu, fu - (1.0 - jag));
+      float fd = max(dv, du * flen);
+      float fmk = 1.0 - smoothstep(-0.5, 0.5, fd * uScale);
+      // light and shade across the folds, a little brighter near the mast
+      float fl = 0.6 + 0.3 * (0.5 + 0.5 * cos(ph + 0.6)) + 0.08 * (1.0 - fu);
+      fl *= mix(0.8, 1.0, smoothstep(0.0, 2.0, -fd * uScale));
+      fl *= mix(1.0, 0.62, night) * mix(1.0, 0.94, sunset);
+      L = mix(L, fl, fmk);
+      cool *= 1.0 - fmk; warm *= 1.0 - fmk;
+      cool = max(cool, fmk * night * 0.3 * smoothstep(0.3, 1.0, 0.5 + 0.5 * cos(ph + 0.6)));   // moonlit folds
+    }
+  }
+
+  // ---------- birds on the forestay, and in flight ----------
+  for (int i = 0; i < 8; i++) {
+    vec4 ba = uBirdA[i], bb = uBirdB[i];
+    if (bb.z < 0.5) continue;
+    vec2 bp = (q - ba.xy) / bb.y;
+    if (dot(bp, bp) > 500.0) continue;
+    bp.x *= ba.z;
+    bp.y -= bb.w;
+    vec2 bd = birdShade(bp, ba.w, bb.x);
+    float px = uScale * bb.y;                         // render px per bird unit
+    float m = 1.0 - smoothstep(-0.5, 0.5, bd.x * px);
+    float bl = bd.y * mix(1.0, 0.62, night) * mix(1.0, 0.94, sunset);
+    L = mix(L, bl, m);
+    warm *= 1.0 - m; cool *= 1.0 - m;
+  }
+
+  // ---------- keep the icon corner calm and dark ----------
+  float ic = smoothstep(0.75, 0.0, length(vec2(scr.x * 1.25, (1.0 - scr.y) * 1.9)));
+  L = mix(L, min(L, 0.22), uK.w * ic);
+  cool *= 1.0 - uK.w * ic; warm *= 1.0 - uK.w * ic;
+
+  // ---------- ordered dither into a 5-tone ramp ----------
+  L = clamp((L - 0.5) * uK2.y + 0.5, 0.0, 0.999);
+  float tt = L * 4.0;
+  float i0 = floor(tt);
+  float idx = i0 + step(bayer8(gl_FragCoord.xy), fract(tt));
+  vec3 colr = pal(idx);
+  if (cool > 0.03 && bayer8(gl_FragCoord.xy + vec2(6.0, 1.0)) < cool) colr = vec3(0.86, 0.9, 0.98);
+  if (warm > 0.03 && bayer8(gl_FragCoord.xy + vec2(3.0, 5.0)) < warm) colr = uWarm;
+  gl_FragColor = vec4(colr, 1.0);
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------------- parameters (keys match LivelyProperties.json) ----------------
+  var P = {
+    timeMode: 0,        // 0 follow clock, 1 manual, 2 slow cycle
+    timeOfDay: 0,       // 0 day, 50 sunset, 100 night
+    ditherSize: 2,
+    rings: 60,
+    streaks: 60,
+    glints: 60,
+    ripples: 70,
+    mouseRipples: true,
+    contrast: 55,
+    speed: 50,
+    iconShade: 70,
+    lantern: 80,
+    sinkMode: 0,       // 0 follows the battery, 1 with the time of day, 2 slow loop, 3 stay as it is
+    sinkDepth: 30,
+    birds: 5,
+    birdsShy: true,
+    showDiag: false
+  };
+  var userSetDither = false;
+  var WARM = [0.96, 0.76, 0.42];
+
+  // ---------------- palettes (dark -> light) ----------------
+  function hex(h) { h = h.replace('#', ''); return [parseInt(h.substr(0,2),16)/255, parseInt(h.substr(2,2),16)/255, parseInt(h.substr(4,2),16)/255]; }
+  var PAL = {
+    day:    ['#0d2a22', '#1c5241', '#387f61', '#86bd97', '#dcebd2'].map(hex),
+    sunset: ['#211b0c', '#4b3d18', '#7c6128', '#c58a3a', '#f0c46e'].map(hex),
+    night:  ['#03071a', '#0b1737', '#1b305c', '#46669c', '#c6d4ef'].map(hex)
+  };
+
+  // ---------------- boat texture (drawn once, grayscale) ----------------
+  var TW = 1024, TH = 1024;
+  var HULL_T = { x: 512, y: 700 };   // texture point where the hull pierces the water (rings, rocking)
+  var LAMP = { x: 0, y: 0, h: 0 };   // bow lantern: texture position and height above water
+  var SINKPX = 1;                    // texture px the image drops per world unit of extra sinking
+  var STAY = { a: [0, 0], b: [0, 0], ha: 0, hb: 0 }; // forestay in texture px (a = bow end, b = masthead) and heights above water
+  var FLAG = { a: [0, 0], b: [0, 0], tip: [0, 0] }; // pennant: luff top, luff bottom, tip (texture px)
+
+  // A small 3D model, posed stern-down with the bow and part of the mast out of the water,
+  // rendered once into four layers: shade, height above water, lantern, shadow.
+  function buildBoatLayers() {
+    var L = 760, B = 100, pitch = 0.3, z0 = 132, yaw = 0.62, el = 0.62, Dc = 1500, F = 1400;
+    var cp = Math.cos(pitch), sp = Math.sin(pitch), cyw = Math.cos(yaw), syw = Math.sin(yaw), ce = Math.cos(el), se = Math.sin(el);
+    function beam(s) { var q = Math.sin(Math.min(s * 1.4, 1) * Math.PI / 2); return B * Math.pow(q, 0.9) * (1 - 0.12 * Math.max(0, (s - 0.7) / 0.3)); }
+    function hgt(s) { return 42 + 30 * Math.pow(1 - s, 2.5); }
+    // s along the hull (0 bow .. 1 stern), c across (- port, toward the viewer), z up
+    function W(s, c, z) {
+      var a = (s - 0.5) * L, a2 = a * cp + z * sp, z2 = z * cp - a * sp - z0;
+      return [a2 * cyw - c * syw, a2 * syw + c * cyw, z2];
+    }
+    function proj(w) { var ys = w[1] * se + w[2] * ce, zc = Dc + w[1] * ce - w[2] * se; return [F * w[0] / zc, -F * ys / zc]; }
+    var cam = [0, -Dc * ce, Dc * se];
+    var lt = [0.45, 0.35, 0.82], ll = Math.hypot(lt[0], lt[1], lt[2]); lt = lt.map(function (v) { return v / ll; });
+
+    var prims = [];
+    function tri(p, q, r, alb) { prims.push({ t: 'tri', w: [p, q, r], alb: alb }); }
+    function quad(p, q, r, u, alb) { tri(p, q, r, alb); tri(p, r, u, alb); }
+    function line(pts, alb, width) { for (var k = 0; k < pts.length - 1; k++) prims.push({ t: 'line', w: [pts[k], pts[k + 1]], alb: alb, width: width }); }
+    function along(s0, s1, f) { var r = []; for (var k = 0; k <= 28; k++) r.push(f(s0 + (s1 - s0) * k / 28)); return r; }
+    var N = 28, i, s0, s1;
+
+    // hull, port side (the one facing the viewer): topside strip and bilge strip
+    for (i = 0; i < N; i++) {
+      s0 = i / N; s1 = (i + 1) / N;
+      var G0 = W(s0, -beam(s0), hgt(s0)), G1 = W(s1, -beam(s1), hgt(s1));
+      var C0 = W(s0, -beam(s0) * 0.92, -12), C1 = W(s1, -beam(s1) * 0.92, -12);
+      var K0 = W(s0, -beam(s0) * 0.3, -46), K1 = W(s1, -beam(s1) * 0.3, -46);
+      quad(G0, G1, C1, C0, 0.96); quad(C0, C1, K1, K0, 0.8);
+    }
+    line(along(0.02, 1, function (s) { return W(s, -beam(s) * 0.95, 6); }), 0.25, 7);                 // boot stripe
+    line(along(0.01, 1, function (s) { return W(s, -beam(s) * 0.99, hgt(s) - 9); }), 0.55, 3);          // sheer stripe
+    // deck
+    for (i = 0; i < N; i++) {
+      s0 = i / N; s1 = (i + 1) / N;
+      quad(W(s0, -beam(s0), hgt(s0)), W(s1, -beam(s1), hgt(s1)), W(s1, beam(s1), hgt(s1)), W(s0, beam(s0), hgt(s0)), 0.8);
+    }
+    // cockpit well
+    for (i = 0; i < 8; i++) {
+      s0 = 0.66 + 0.26 * i / 8; s1 = 0.66 + 0.26 * (i + 1) / 8;
+      quad(W(s0, -beam(s0) * 0.56, hgt(s0) + 1), W(s1, -beam(s1) * 0.56, hgt(s1) + 1), W(s1, beam(s1) * 0.56, hgt(s1) + 1), W(s0, beam(s0) * 0.56, hgt(s0) + 1), 0.4);
+    }
+    // coach roof: front face, port face, roof
+    var u0 = 0.27, u1 = 0.6, rh = 24, rw = function (s) { return beam(s) * 0.62; };
+    quad(W(u0, -rw(u0), hgt(u0)), W(u0, rw(u0), hgt(u0)), W(u0, rw(u0), hgt(u0) + rh), W(u0, -rw(u0), hgt(u0) + rh), 0.72);
+    for (i = 0; i < 8; i++) {
+      s0 = u0 + (u1 - u0) * i / 8; s1 = u0 + (u1 - u0) * (i + 1) / 8;
+      quad(W(s0, -rw(s0), hgt(s0)), W(s1, -rw(s1), hgt(s1)), W(s1, -rw(s1), hgt(s1) + rh), W(s0, -rw(s0), hgt(s0) + rh), 0.88);
+      quad(W(s0, -rw(s0), hgt(s0) + rh), W(s1, -rw(s1), hgt(s1) + rh), W(s1, rw(s1), hgt(s1) + rh), W(s0, rw(s0), hgt(s0) + rh), 0.97);
+    }
+    // rails
+    line(along(0, 1, function (s) { return W(s, beam(s), hgt(s)); }), 0.88, 4);
+    line(along(0, 1, function (s) { return W(s, -beam(s), hgt(s)); }), 1.0, 6);
+
+    // rig: a bare mast with its stays, the sails are gone
+    var mastS = 0.34, deckM = hgt(mastS), top = 470;
+    var mBase = W(mastS, 0, deckM + rh), mTop = W(mastS, 0, top);
+    line([mTop, W(0.015, 0, hgt(0.015))], 0.55, 1.8);                                               // forestay
+    line([mTop, W(0.99, 0, hgt(0.99))], 0.55, 1.8);                                                 // backstay
+    line([mTop, W(0.4, -beam(0.4), hgt(0.4))], 0.6, 1.8);                                           // shrouds
+    line([mTop, W(0.4, beam(0.4), hgt(0.4))], 0.5, 1.8);
+    line([W(mastS, 0, top - 150), W(0.4, -beam(0.4) * 0.97, hgt(0.4) + 2)], 0.5, 1.2);               // lower shroud
+    line([W(mastS - 0.012, -22, top - 150), W(mastS - 0.012, 22, top - 150)], 0.85, 4);             // spreaders
+    line([mBase, mTop], 0.95, 9);                                                                   // mast
+    line([W(mastS + 0.004, -3, deckM + rh), W(mastS + 0.004, -3, top)], 0.6, 3);                    // mast shade
+    // the torn pennant at the masthead is animated in the shader; only its anchors are kept
+    var f0 = W(mastS, 0, top - 4), f1 = W(mastS, 0, top - 34), fT = W(mastS + 0.1, -34, top - 22);
+    // lantern on a short pulpit post at the bow
+    var lampW = W(0.035, 0, hgt(0.035) + 34);
+    line([W(0.035, 0, hgt(0.035)), lampW], 0.6, 3);
+    prims.push({ t: 'lamp', w: [lampW] });
+
+    // fit the projection into the texture
+    var minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+    prims.forEach(function (p) { p.w.forEach(function (w) { var q = proj(w); minx = Math.min(minx, q[0]); maxx = Math.max(maxx, q[0]); miny = Math.min(miny, q[1]); maxy = Math.max(maxy, q[1]); }); });
+    var K = Math.min((TW - 80) / (maxx - minx), (TH - 80) / (maxy - miny));
+    var ox = (TW - (maxx - minx) * K) / 2, oy = (TH - (maxy - miny) * K) / 2;
+    function S(w) { var q = proj(w); return [(q[0] - minx) * K + ox, (q[1] - miny) * K + oy]; }
+    SINKPX = K * F * ce / Dc;
+    var wp = W(0.22, 0, 0), hp = S([wp[0], wp[1], 0]); HULL_T.x = hp[0]; HULL_T.y = hp[1];
+    var lp = S(lampW); LAMP.x = lp[0]; LAMP.y = lp[1]; LAMP.h = lampW[2];
+    var stayLow = W(0.015, 0, hgt(0.015));
+    STAY.a = S(stayLow); STAY.b = S(mTop); STAY.ha = stayLow[2]; STAY.hb = mTop[2];
+    FLAG.a = S(f0); FLAG.b = S(f1); FLAG.tip = S(fT);
+
+    function layer() { var c = document.createElement('canvas'); c.width = TW; c.height = TH; return c; }
+    var cc = layer(), hc = layer(), ec = layer(), sc = layer();
+    var cx = cc.getContext('2d'), hx = hc.getContext('2d'), ex = ec.getContext('2d');
+    [cx, hx].forEach(function (x) { x.lineJoin = 'round'; x.lineCap = 'round'; });
+    function g(v) { var c = Math.round(Math.max(0, Math.min(1, v)) * 255); return 'rgb(' + c + ',' + c + ',' + c + ')'; }
+    function enc(hz) { return g((hz + 300) / 1000); }
+    function hgrad(pts, hs) {
+      // linear gradient carrying height across a flat triangle (or a segment)
+      var p0 = pts[0], h0 = hs[0], A, Bc;
+      if (pts.length === 3) {
+        var x1 = pts[1][0] - p0[0], y1 = pts[1][1] - p0[1], x2 = pts[2][0] - p0[0], y2 = pts[2][1] - p0[1];
+        var d1 = hs[1] - h0, d2 = hs[2] - h0, det = x1 * y2 - x2 * y1;
+        if (Math.abs(det) < 1e-6) return enc(h0);
+        A = (d1 * y2 - d2 * y1) / det; Bc = (x1 * d2 - x2 * d1) / det;
+      } else {
+        var dx = pts[1][0] - p0[0], dy = pts[1][1] - p0[1], dd = dx * dx + dy * dy;
+        if (dd < 1e-6) return enc(h0);
+        A = (hs[1] - h0) * dx / dd; Bc = (hs[1] - h0) * dy / dd;
+      }
+      var gg = A * A + Bc * Bc;
+      if (gg < 1e-9) return enc(h0);
+      var hmin = Math.min.apply(null, hs), hmax = Math.max.apply(null, hs);
+      if (hmax - hmin < 0.5) return enc(h0);
+      var gr = hx.createLinearGradient(p0[0] + A * (hmin - h0) / gg, p0[1] + Bc * (hmin - h0) / gg, p0[0] + A * (hmax - h0) / gg, p0[1] + Bc * (hmax - h0) / gg);
+      gr.addColorStop(0, enc(hmin)); gr.addColorStop(1, enc(hmax));
+      return gr;
+    }
+    prims.forEach(function (p) {
+      var pts = p.w.map(S), hs = p.w.map(function (w) { return w[2]; });
+      if (p.t === 'tri') {
+        var a = p.w[0], b = p.w[1], c = p.w[2];
+        var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        var n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], nl = Math.hypot(n[0], n[1], n[2]) || 1;
+        n = n.map(function (q) { return q / nl; });
+        if (n[0] * (cam[0] - a[0]) + n[1] * (cam[1] - a[1]) + n[2] * (cam[2] - a[2]) < 0) n = n.map(function (q) { return -q; });
+        var lum = p.alb * (0.72 + 0.3 * Math.max(0, n[0] * lt[0] + n[1] * lt[1] + n[2] * lt[2]));
+        [[cx, g(lum)], [hx, hgrad(pts, hs)]].forEach(function (d) {
+          var x = d[0]; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); x.lineTo(pts[1][0], pts[1][1]); x.lineTo(pts[2][0], pts[2][1]); x.closePath();
+          x.fillStyle = d[1]; x.strokeStyle = d[1]; x.lineWidth = 1.2; x.fill(); x.stroke();
+        });
+      } else if (p.t === 'line') {
+        [[cx, g(p.alb)], [hx, hgrad(pts, hs)]].forEach(function (d) {
+          var x = d[0]; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); x.lineTo(pts[1][0], pts[1][1]);
+          x.strokeStyle = d[1]; x.lineWidth = p.width * K; x.stroke();
+        });
+      } else {
+        var q = pts[0], r = 7 * K;
+        cx.fillStyle = g(0.35); cx.fillRect(q[0] - r, q[1] - r * 1.7, r * 2, r * 0.6);
+        cx.fillStyle = g(0.95); cx.fillRect(q[0] - r * 0.85, q[1] - r * 1.1, r * 1.7, r * 2);
+        hx.fillStyle = enc(hs[0]); hx.fillRect(q[0] - r, q[1] - r * 1.7, r * 2, r * 2.8);
+        ex.fillStyle = '#fff'; ex.beginPath(); ex.arc(q[0], q[1] - r * 0.1, r * 1.1, 0, Math.PI * 2); ex.fill();
+      }
+    });
+
+    var A = cx.getImageData(0, 0, TW, TH).data, H = hx.getImageData(0, 0, TW, TH).data, E = ex.getImageData(0, 0, TW, TH).data;
+    // shadow: a soft dark halo from the parts that sit close to the water
+    var sm = new ImageData(TW, TH), sd = sm.data;
+    for (i = 0; i < TW * TH; i++) {
+      var hz = H[i * 4] / 255 * 1000 - 300;
+      sd[i * 4 + 3] = hz < 90 && hz > -140 ? A[i * 4 + 3] : 0;
+    }
+    var tmp = layer(); tmp.getContext('2d').putImageData(sm, 0, 0);
+    var sx = sc.getContext('2d'); sx.filter = 'blur(22px)'; sx.drawImage(tmp, -24, 30);
+    var Sd = sx.getImageData(0, 0, TW, TH).data;
+    var color = new Uint8Array(TW * TH * 4), height = new Uint8Array(TW * TH * 4);
+    for (i = 0; i < TW * TH; i++) {
+      color[i * 4] = A[i * 4]; color[i * 4 + 1] = A[i * 4 + 3];
+      color[i * 4 + 2] = Math.min(255, Sd[i * 4 + 3] * 0.9); color[i * 4 + 3] = E[i * 4 + 3];
+      height[i * 4] = H[i * 4]; height[i * 4 + 3] = 255;
+    }
+    return { color: color, height: height };
+  }
+
+  // ---------------- WebGL ----------------
+  var canvas = document.getElementById('gl');
+  var gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+  var diag = { gl: gl ? 'ok' : 'NOT AVAILABLE', shader: '-', mouse: 0, fps: 0 };
+  if (!gl) { document.body.style.background = '#1c5241'; throw new Error('WebGL not available'); }
+
+  function compile(type, src) {
+    var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  }
+  var prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, document.getElementById('vs').textContent));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  diag.shader = 'ok';
+
+  var buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  var aPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  var U = {};
+  ['uRes','uScale','uT','uBoatTex','uBoat','uBob','uRip','uP0','uP1','uP2','uP3','uP4','uLight','uK','uK2','uMoon','uHull','uLamp','uLampOn','uWarm','uWL','uHeightTex','uBirdA','uBirdB','uFlag','uFlagTip']
+    .forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+
+  var tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  var layers = buildBoatLayers();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TW, TH, 0, gl.RGBA, gl.UNSIGNED_BYTE, layers.color);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uBoatTex, 0);
+  var htex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, htex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TW, TH, 0, gl.RGBA, gl.UNSIGNED_BYTE, layers.height);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uHeightTex, 1);
+  gl.activeTexture(gl.TEXTURE0);
+
+  // ---------------- layout ----------------
+  var W = 1, H = 1, scale = 1, unitsW = 1000;
+  var boat = { x: 0, y: 0, w: 0, h: 0 }, hull = { x: 0, y: 0 };
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    var px = Math.max(1, P.ditherSize);
+    W = Math.max(2, Math.floor(window.innerWidth * dpr / px));
+    H = Math.max(2, Math.floor(window.innerHeight * dpr / px));
+    canvas.width = W; canvas.height = H;
+    gl.viewport(0, 0, W, H);
+    scale = H / 1000;
+    unitsW = W / scale;
+    var aspect = unitsW / 1000;
+    boat.w = Math.min(1000, unitsW * 0.62);
+    boat.h = boat.w * TH / TW;
+    boat.x = unitsW * (aspect < 1 ? 0.5 : 0.56);
+    boat.x = unitsW * (aspect < 1 ? 0.5 : 0.54) - (HULL_T.x / TW - 0.5) * boat.w;
+    boat.y = 400 - (0.5 - HULL_T.y / TH) * boat.h;    // the point where it meets the water sits a little below the middle
+    hull.x = boat.x + (HULL_T.x / TW - 0.5) * boat.w; hull.y = 400;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------------- time of day ----------------
+  function clockTod() {
+    var d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+    function ss(a, b, x) { var k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); }
+    if (h >= 8 && h < 16.5) return 0;
+    if (h >= 16.5 && h < 19) return 0.5 * ss(16.5, 19, h);
+    if (h >= 19 && h < 21) return 0.5 + 0.5 * ss(19, 21, h);
+    if (h >= 5 && h < 6.5) return 1 - 0.5 * ss(5, 6.5, h);
+    if (h >= 6.5 && h < 8) return 0.5 - 0.5 * ss(6.5, 8, h);
+    return 1;
+  }
+  var tod = 0, todShown = 0, cycleT = 0;
+  function targetTod() {
+    if (P.timeMode === 1) return P.timeOfDay / 100;
+    if (P.timeMode === 2) { var c = (cycleT / 180) % 1; return c < 0.5 ? c * 2 : 2 - c * 2; }
+    return clockTod();
+  }
+  function lightWeights(x) {
+    var day = Math.max(0, 1 - x * 2), night = Math.max(0, x * 2 - 1);
+    return [day, 1 - day - night, night];
+  }
+  function palette(x) {
+    var a, b, k;
+    if (x <= 0.5) { a = PAL.day; b = PAL.sunset; k = x * 2; } else { a = PAL.sunset; b = PAL.night; k = x * 2 - 1; }
+    k = k * k * (3 - 2 * k);
+    return a.map(function (c, i) { return [c[0] + (b[i][0] - c[0]) * k, c[1] + (b[i][1] - c[1]) * k, c[2] + (b[i][2] - c[2]) * k]; });
+  }
+
+  // ---------------- ripples & pointer ----------------
+  var RN = 12, rip = new Float32Array(RN * 4), ripHead = 0;
+  var simT = 0, last = null, lastSpawn = -1, ptr = null;
+  function toUnits(cx, cy) {
+    return [cx / window.innerWidth * unitsW, (1 - cy / window.innerHeight) * 1000];
+  }
+  function spawn(x, y, amp) {
+    var o = ripHead * 4;
+    rip[o] = x; rip[o + 1] = y; rip[o + 2] = simT; rip[o + 3] = amp;
+    ripHead = (ripHead + 1) % RN;
+  }
+  function onMove(e) {
+    diag.mouse++;
+    var u = toUnits(e.clientX, e.clientY);
+    ptr = { x: u[0], y: u[1], t: simT };
+    if (!P.mouseRipples) return;
+    if (!last) { last = { x: u[0], y: u[1], t: simT }; return; }
+    var dx = u[0] - last.x, dy = u[1] - last.y, dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 150 || (dist > 20 && simT - lastSpawn > 0.5)) {
+      var sp = dist / Math.max(0.016, simT - last.t);
+      spawn(u[0], u[1], Math.min(1, 0.5 + sp / 2000));
+      lastSpawn = simT;
+      last = { x: u[0], y: u[1], t: simT };
+    }
+  }
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.addEventListener('pointermove', function (e) { if (e.pointerType !== 'mouse') onMove(e); }, { passive: true });
+  document.addEventListener('pointerdown', function (e) {
+    var u = toUnits(e.clientX, e.clientY); spawn(u[0], u[1], 1); lastSpawn = simT;
+  }, { passive: true });
+
+  // boat rocking: a damped spring kicked when a ripple front reaches the hull
+  var rock = { a: 0, va: 0, y: 0, vy: 0 };
+  var sink = 0;   // world units below the base pose (stern already under, bow out)
+
+  // ---------------- battery ----------------
+  // Chromium (WebView2 in Lively) exposes the Battery Status API. A desktop without a battery
+  // reports a permanent full, charging battery: then the battery mode falls back to the night mode.
+  var battery = { ok: false, level: 1, charging: true, fake: null };
+  try {
+    if (navigator.getBattery) navigator.getBattery().then(function (b) {
+      function read() {
+        battery.level = b.level; battery.charging = b.charging;
+        battery.ok = !(b.level === 1 && b.charging && b.chargingTime === 0);
+      }
+      read();
+      b.addEventListener('levelchange', read); b.addEventListener('chargingchange', read); b.addEventListener('chargingtimechange', read);
+    }).catch(function () {});
+  } catch (e) {}
+  var BATTERY_DEPTH = 260;   // at 0% only the masthead and the pennant stay above water
+  function nightSink() { return Math.pow(tod, 1.3) * P.sinkDepth / 100 * 120; }
+  function sinkTarget() {
+    if (P.sinkMode === 0) {
+      if (battery.fake !== null) return (1 - battery.fake) * BATTERY_DEPTH;
+      return battery.ok ? (1 - battery.level) * BATTERY_DEPTH : nightSink();
+    }
+    if (P.sinkMode === 1) return nightSink();
+    if (P.sinkMode === 2) { var c = (cycleT / 240) % 1; return (0.5 - 0.5 * Math.cos(c * Math.PI * 2)) * P.sinkDepth / 100 * 120; }
+    return 0;
+  }
+  var kicked = new Float32Array(RN);
+  function update(dt) {
+    var sp = 0.4 + P.speed / 50 * 0.6;
+    simT += dt * sp;
+    cycleT += dt;
+    var tg = targetTod();
+    tod += (tg - tod) * (1 - Math.exp(-dt * 1.6));
+    sink += (sinkTarget() - sink) * (1 - Math.exp(-dt * 0.8));
+    for (var i = 0; i < RN; i++) {
+      var o = i * 4, age = simT - rip[o + 2];
+      if (rip[o + 3] <= 0 || age < 0 || age > 7) continue;
+      var dx = (hull.x - rip[o]) * 0.6, dy = hull.y - rip[o + 1];
+      var r = Math.sqrt(dx * dx + dy * dy), front = age * 150;
+      if (front > r - boat.w * 0.25 && kicked[i] !== rip[o + 2]) {
+        kicked[i] = rip[o + 2];
+        var f = rip[o + 3] * Math.exp(-age * 0.55) * (P.ripples / 70);
+        rock.va += (rip[o] < hull.x ? -1 : 1) * 0.035 * f;
+        rock.vy += 10 * f;
+      }
+    }
+    updateBirds(dt);
+    rock.va += (-rock.a * 9 - rock.va * 1.6) * dt; rock.a += rock.va * dt;
+    rock.vy += (-rock.y * 7 - rock.vy * 1.8) * dt; rock.y += rock.vy * dt;
+  }
+
+  // ---------------- birds ----------------
+  var birds = [], birdA = new Float32Array(32), birdB = new Float32Array(32);
+  var nextLeave = 9, nextArrive = 4;
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function birdScale() { return 2.5 * boat.w / 1000; }
+  function perchPoint(t, o) {
+    var tx = STAY.a[0] + (STAY.b[0] - STAY.a[0]) * t, ty = STAY.a[1] + (STAY.b[1] - STAY.a[1]) * t;
+    return texToScene(tx, ty, o);
+  }
+  function dry(t) { return STAY.ha + (STAY.hb - STAY.ha) * t - sink > 22; }
+  function freeSlot() {
+    for (var k = 0; k < 30; k++) {
+      var t = rnd(0.12, 0.78), ok = dry(t);
+      birds.forEach(function (b) { if (b.state !== 'leave' && Math.abs(b.t - t) < 0.085) ok = false; });
+      if (ok) return t;
+    }
+    return -1;
+  }
+  function bez(b, u) {
+    var v = 1 - u;
+    return [v * v * b.p0[0] + 2 * v * u * b.p1[0] + u * u * b.p2[0], v * v * b.p0[1] + 2 * v * u * b.p1[1] + u * u * b.p2[1]];
+  }
+  function arrive(o, instant) {
+    var t = freeSlot(); if (t < 0) return;
+    var b = { t: t, dir: Math.random() < 0.5 ? -1 : 1, hop: 0, hopT: rnd(2, 7), turnT: rnd(4, 12), flap: rnd(0, 6) };
+    if (instant) { b.state = 'perch'; birds.push(b); return; }
+    var dst = perchPoint(t, o), left = Math.random() < 0.5;
+    b.state = 'arrive';
+    b.p0 = [left ? -60 : unitsW + 60, rnd(620, 1050)];
+    b.p1 = [(b.p0[0] + dst[0]) / 2, Math.max(b.p0[1], dst[1]) + rnd(60, 180)];
+    b.p2 = dst;
+    b.u = 0; b.dur = Math.hypot(dst[0] - b.p0[0], dst[1] - b.p0[1]) / rnd(230, 300);
+    birds.push(b);
+  }
+  function leave(b, o) {
+    var at = perchPoint(b.t, o), right = Math.random() < 0.5;
+    b.state = 'leave';
+    b.p0 = [at[0], at[1] + 6];
+    b.p2 = [right ? unitsW + 80 : -80, rnd(700, 1100)];
+    b.p1 = [at[0] + (right ? 1 : -1) * rnd(40, 120), at[1] + rnd(90, 200)];
+    b.u = 0; b.dur = Math.hypot(b.p2[0] - b.p0[0], b.p2[1] - b.p0[1]) / rnd(260, 340);
+  }
+  function updateBirds(dt) {
+    var o = pose();
+    var perched = birds.filter(function (b) { return b.state === 'perch'; });
+    var staying = function () { return birds.filter(function (b) { return b.state !== 'leave'; }).length; };
+    nextLeave -= dt; nextArrive -= dt;
+    if (nextLeave <= 0) {
+      if (perched.length > 1) leave(perched[Math.floor(Math.random() * perched.length)], o);
+      nextLeave = rnd(7, 18);
+    }
+    if (nextArrive <= 0) {
+      if (staying() < P.birds) arrive(o, false);
+      nextArrive = rnd(5, 14);
+    }
+    while (staying() > P.birds) {
+      var extra = birds.filter(function (b) { return b.state === 'perch'; });
+      if (!extra.length) break;
+      leave(extra[extra.length - 1], o);
+    }
+    birds.forEach(function (b) {
+      if (b.state === 'perch') {
+        b.hopT -= dt; b.turnT -= dt;
+        if (b.hopT <= 0) { b.hopAge = 0; b.hopT = rnd(3, 9); }
+        if (b.hopAge !== undefined) {
+          b.hopAge += dt; b.hop = Math.max(0, Math.sin(b.hopAge / 0.28 * Math.PI)) * 2.2;
+          if (b.hopAge > 0.28) { b.hopAge = undefined; b.hop = 0; }
+        }
+        if (b.turnT <= 0) { b.dir = -b.dir; b.turnT = rnd(5, 14); }
+        if (!dry(b.t) && b.state === 'perch') { leave(b, o); return; }   // the water reached its feet
+        if (P.birdsShy && ptr && simT - ptr.t < 0.6) {
+          var at = perchPoint(b.t, o);
+          if (Math.hypot(ptr.x - at[0], ptr.y - at[1]) < 90) leave(b, o);
+        }
+      } else {
+        b.flap += dt * 19;
+        if (b.state === 'arrive' && !dry(b.t)) {                 // its spot went under: pick another or give up
+          var nt = freeSlot();
+          if (nt >= 0) b.t = nt;
+          else { var here = bez(b, Math.min(1, b.u)); leave(b, o); b.p0 = here; b.p1 = [here[0], here[1] + 120]; return; }
+        }
+        if (b.state === 'arrive') b.p2 = perchPoint(b.t, o);    // the wire moves with the boat
+        b.u += dt / b.dur;
+        if (b.u >= 1) { if (b.state === 'arrive') { b.state = 'perch'; b.dir = Math.random() < 0.5 ? -1 : 1; } else b.dead = true; }
+      }
+    });
+    birds = birds.filter(function (b) { return !b.dead; });
+  }
+  function writeBirds(o) {
+    birdA.fill(0); birdB.fill(0);
+    var sc = birdScale();
+    birds.slice(0, 8).forEach(function (b, i) {
+      var x, y, dir, fly, phase = b.flap;
+      if (b.state === 'perch') { var p = perchPoint(b.t, o); x = p[0]; y = p[1]; dir = b.dir; fly = 0; }
+      else {
+        var u = Math.min(1, b.u), p2 = bez(b, u), p3 = bez(b, Math.min(1, u + 0.02));
+        x = p2[0]; y = p2[1] + 6 * sc * (b.state === 'arrive' ? (1 - u) : 1);
+        dir = p3[0] >= p2[0] ? 1 : -1; fly = 1;
+        if (b.state === 'arrive' && u > 0.97) fly = 0;
+      }
+      birdA[i * 4] = x; birdA[i * 4 + 1] = y; birdA[i * 4 + 2] = dir; birdA[i * 4 + 3] = fly;
+      birdB[i * 4] = phase; birdB[i * 4 + 1] = sc; birdB[i * 4 + 2] = 1; birdB[i * 4 + 3] = b.hop || 0;
+    });
+  }
+
+  function pose() {
+    var t = simT, o = {};
+    o.by = Math.sin(t * 0.9) * 4 + Math.sin(t * 0.53 + 1.3) * 2.5 + rock.y;
+    o.bx = Math.sin(t * 0.31) * 3;
+    o.sinkW = sink;                                          // world units below the base pose
+    o.depth = o.sinkW * SINKPX;                              // texture px
+    o.ang = Math.sin(t * 0.7) * 0.012 + Math.sin(t * 0.43 + 2) * 0.007 + rock.a;
+    return o;
+  }
+  // texture px -> scene units, following the bob, the roll and the extra sinking
+  function texToScene(tx, ty, o) {
+    var lx = (tx / TW - 0.5) * boat.w, ly = (0.5 - (ty + o.depth) / TH) * boat.h, ca = Math.cos(o.ang), sa = Math.sin(o.ang);
+    return [boat.x + o.bx + lx * ca - ly * sa, boat.y + o.by + lx * sa + ly * ca];
+  }
+
+  function render() {
+    var t = simT, o = pose();
+    var bobY = o.by, bobX = o.bx, sinkW = o.sinkW, depthPx = o.depth, ang = o.ang;
+    var pl = palette(tod), lw = lightWeights(tod);
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform1f(U.uScale, scale);
+    gl.uniform1f(U.uT, t);
+    gl.uniform4f(U.uBoat, boat.x, boat.y, boat.w, boat.h);
+    gl.uniform3f(U.uBob, bobX, bobY, ang);
+    gl.uniform4fv(U.uRip, rip);
+    gl.uniform3fv(U.uP0, pl[0]); gl.uniform3fv(U.uP1, pl[1]); gl.uniform3fv(U.uP2, pl[2]);
+    gl.uniform3fv(U.uP3, pl[3]); gl.uniform3fv(U.uP4, pl[4]);
+    gl.uniform3f(U.uLight, lw[0], lw[1], lw[2]);
+    gl.uniform4f(U.uK, P.rings / 60, P.streaks / 60, P.glints / 60, P.iconShade / 100);
+    gl.uniform2f(U.uK2, P.ripples / 70, 0.6 + P.contrast / 100 * 0.9);
+    gl.uniform2f(U.uMoon, boat.x - boat.w * 0.12, unitsW);
+    gl.uniform2f(U.uHull, hull.x + bobX, hull.y + bobY);
+    // lantern: texture position -> scene units, following the bob and the roll
+    var lampDry = LAMP.h > sinkW + 4 ? 1 : 0;
+    var lq = texToScene(LAMP.x, LAMP.y, o);
+    gl.uniform2f(U.uLamp, lq[0], lq[1]);
+    writeBirds(o);
+    var fa = texToScene(FLAG.a[0], FLAG.a[1], o), fb = texToScene(FLAG.b[0], FLAG.b[1], o), ft = texToScene(FLAG.tip[0], FLAG.tip[1], o);
+    gl.uniform4f(U.uFlag, fa[0], fa[1], fb[0], fb[1]);
+    gl.uniform2f(U.uFlagTip, ft[0], ft[1]);
+    gl.uniform4fv(U.uBirdA, birdA); gl.uniform4fv(U.uBirdB, birdB);
+    gl.uniform1f(U.uLampOn, Math.min(1, Math.max(0, (tod - 0.3) / 0.45)) * P.lantern / 100 * lampDry);
+    gl.uniform4f(U.uWL, sinkW, 0, depthPx, TH);
+    gl.uniform3fv(U.uWarm, WARM);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    todShown = tod;
+  }
+
+  // ---------------- loop, pause, auto-degrade ----------------
+  var raf = 0, running = false, prev = 0, acc = 0, STEP = 1 / 60;
+  var fpsN = 0, fpsT = 0, degradeChecks = 0;
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    var dt = prev ? Math.min(0.1, (now - prev) / 1000) : STEP; prev = now;
+    acc += dt;
+    var n = 0;
+    while (acc >= STEP && n < 6) { update(STEP); acc -= STEP; n++; }
+    render();
+    fpsN++; fpsT += dt;
+    if (fpsT >= 2) {
+      diag.fps = Math.round(fpsN / fpsT);
+      if (!userSetDither && degradeChecks < 3 && diag.fps < 40 && P.ditherSize < 4) { P.ditherSize++; resize(); }
+      degradeChecks++;
+      fpsN = 0; fpsT = 0;
+    }
+    if (P.showDiag) drawDiag();
+  }
+  function start() { if (running) return; running = true; prev = 0; raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+
+  function drawDiag() {
+    var el = document.getElementById('diag');
+    el.textContent =
+      'webgl:   ' + diag.gl + '   shader: ' + diag.shader + '\n' +
+      'fps:     ' + diag.fps + '   render: ' + W + 'x' + H + ' (dither ' + P.ditherSize + 'px)\n' +
+      'time:    ' + ['clock', 'manual', 'cycle'][P.timeMode] + '  ' + Math.round(todShown * 100) + '/100\n' +
+      'battery: ' + (battery.fake !== null ? 'test ' + Math.round(battery.fake * 100) + '%' : battery.ok ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' charging' : '') : 'none (night mode instead)') +
+      '   sink: ' + Math.round(sink) + '\n' +
+      'mouse:   ' + (diag.mouse ? diag.mouse + ' events' : 'NEVER ARRIVED (Lively: input = Mouse)') + '\n' +
+      'errors:  ' + (window.__errors.length ? window.__errors.join(' | ') : 'none');
+  }
+
+  // ---------------- Lively API ----------------
+  window.livelyPropertyListener = function (name, val) {
+    switch (name) {
+      case 'timeMode': P.timeMode = +val; break;
+      case 'timeOfDay': P.timeOfDay = +val; break;
+      case 'ditherSize': P.ditherSize = Math.max(1, Math.round(+val)); userSetDither = true; resize(); break;
+      case 'mouseRipples': P.mouseRipples = !!val; break;
+      case 'birdsShy': P.birdsShy = !!val; break;
+      case 'showDiag':
+        P.showDiag = !!val;
+        document.getElementById('diag').style.display = P.showDiag ? 'block' : 'none';
+        if (P.showDiag) drawDiag();
+        break;
+      default: if (name in P) P[name] = +val;
+    }
+  };
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = typeof d === 'string' ? JSON.parse(d) : d;
+    if (s && s.IsPaused) stop(); else start();
+  };
+
+  // fixed-step hook for verification and preview capture
+  window.__scene = {
+    stop: stop, start: start,
+    step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+    pointer: function (x, y) { onMove({ clientX: x, clientY: y }); },
+    setTod: function (x) { tod = x; P.timeMode = 1; P.timeOfDay = x * 100; },
+    setSink: function (x) { sink = x * P.sinkDepth / 100 * 120; },
+    setBattery: function (x) { battery.fake = x; },
+    birds: function () { return birds.map(function (b) { return b.state; }); },
+    state: function () { return { t: simT, tod: tod, sink: sink, W: W, H: H, fps: diag.fps, dither: P.ditherSize }; }
+  };
+
+  tod = targetTod();
+  for (var bi = 0; bi < 3; bi++) arrive(pose(), true);
+  render();
+  start();
+})();
+</script>
+</body>
+</html>

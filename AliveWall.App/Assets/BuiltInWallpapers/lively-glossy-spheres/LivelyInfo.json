@@ -1,0 +1,19 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Glossy Spheres",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A soft cluster of glossy spheres, cubes, pills, donuts, gems, coins, stars or hearts in zero gravity that your cursor pushes apart; click to change the accent colour.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-glossy-spheres"
+}

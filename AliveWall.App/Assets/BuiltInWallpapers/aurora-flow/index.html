@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Aurora Flow</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #050814; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const props = {
+  speed: 0.9,
+  color1: '#3CE0C4',
+  color2: '#5C76FF',
+  color3: '#A855F7',
+  waveScale: 3.0,
+  brightness: 1.15,
+  starsEnabled: true
+};
+
+function hexToRgb(hex) {
+  hex = (hex || '#ffffff').replace('#', '');
+  if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
+  const n = parseInt(hex, 16) || 0xffffff;
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+let paused = false;
+let audioBoost = 0;
+let mx = 0.5, my = 0.5, tx = 0.5, ty = 0.5;
+
+window.livelyPropertyListener = (name, val) => {
+  if (name in props) props[name] = val;
+};
+window.livelyAudioListener = (arr) => {
+  if (!arr || !arr.length) return;
+  let sum = 0;
+  for (let i = 0; i < Math.min(12, arr.length); i++) sum += arr[i];
+  audioBoost = audioBoost * 0.8 + (sum / 12) * 0.2;
+};
+window.livelyWallpaperPlaybackChanged = (data) => {
+  try {
+    const obj = typeof data === 'string' ? JSON.parse(data) : data;
+    paused = !!obj.IsPaused;
+  } catch {}
+};
+
+window.addEventListener('pointermove', e => {
+  tx = e.clientX / Math.max(1, window.innerWidth);
+  ty = 1.0 - e.clientY / Math.max(1, window.innerHeight);
+});
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'low-power' });
+
+const vs = `
+attribute vec2 p;
+void main() { gl_Position = vec4(p, 0.0, 1.0); }
+`;
+
+const fs = `
+precision mediump float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+uniform float uScale;
+uniform float uBright;
+uniform float uStars;
+uniform float uAudio;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  mat2 m = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = m * p * 2.02;
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 p = uv * 2.0 - 1.0;
+  p.x *= uRes.x / uRes.y;
+  vec2 m = (uMouse - 0.5) * 0.35;
+
+  // Deep twilight sky gradient
+  vec3 col = mix(vec3(0.02, 0.04, 0.11), vec3(0.05, 0.03, 0.12), smoothstep(-0.6, 1.0, uv.y));
+
+  // Subtle stars
+  if (uStars > 0.5) {
+    vec2 sg = floor((uv + m * 0.04) * vec2(210.0, 120.0));
+    float st = hash(sg);
+    if (st > 0.9965) {
+      float twinkle = 0.55 + 0.45 * sin(uTime * 2.4 + st * 900.0);
+      col += vec3(0.75, 0.86, 1.0) * twinkle * smoothstep(0.15, 0.9, uv.y);
+    }
+  }
+
+  // Three layered aurora ribbons
+  float t = uTime * 0.25;
+  float boost = 1.0 + uAudio * 0.7;
+
+  float w1 = fbm(vec2(p.x * 0.7 * (uScale / 3.0) + t + m.x, t * 0.35));
+  float y1 = p.y - (0.05 + sin(p.x * 1.4 + t * 1.2) * 0.2 + w1 * 0.45 - 0.18 + m.y * 0.3);
+  float band1 = exp(-pow(abs(y1) * 3.1, 1.5)) * smoothstep(-0.4, 0.6, uv.y);
+
+  float w2 = fbm(vec2(p.x * 0.9 * (uScale / 3.0) - t * 0.8 - m.x, t * 0.28 + 5.2));
+  float y2 = p.y - (0.22 + cos(p.x * 1.1 - t * 0.9) * 0.18 + w2 * 0.5 - 0.22 + m.y * 0.45);
+  float band2 = exp(-pow(abs(y2) * 3.6, 1.45)) * smoothstep(-0.3, 0.7, uv.y);
+
+  float w3 = fbm(vec2(p.x * 1.2 * (uScale / 3.0) + t * 0.5, -t * 0.4 + 9.4));
+  float y3 = p.y - (0.35 + sin(p.x * 2.0 + t * 0.7) * 0.14 + w3 * 0.35 - 0.12 + m.y * 0.25);
+  float band3 = exp(-pow(abs(y3) * 4.5, 1.5)) * smoothstep(-0.1, 0.85, uv.y);
+
+  // Vertical curtain streaks
+  float streaks = 0.65 + 0.35 * fbm(vec2(p.x * 11.0 + t, uv.y * 1.2));
+
+  vec3 aurora = (uC1 * band1 * 1.1 + uC2 * band2 * 0.95 + uC3 * band3 * 0.75) * streaks * uBright * boost;
+  col += aurora;
+
+  // Soft horizon glow and mountain silhouette
+  float ridge = -0.78 + 0.16 * fbm(vec2(p.x * 1.1 + m.x * 0.12, 1.7)) + 0.04 * sin(p.x * 3.5);
+  float mask = smoothstep(ridge + 0.008, ridge - 0.008, p.y);
+  col += (uC1 * 0.06 + uC2 * 0.08) * exp(-max(0.0, p.y - ridge) * 4.5);
+  col = mix(col, vec3(0.012, 0.018, 0.036), mask);
+
+  // Subtle vignette
+  float vig = 1.0 - dot(uv - 0.5, uv - 0.5) * 0.55;
+  col *= vig;
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  return s;
+}
+
+if (gl) {
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const locP = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(locP);
+  gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
+
+  const uRes = gl.getUniformLocation(prog, 'uRes');
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uMouse = gl.getUniformLocation(prog, 'uMouse');
+  const uC1 = gl.getUniformLocation(prog, 'uC1');
+  const uC2 = gl.getUniformLocation(prog, 'uC2');
+  const uC3 = gl.getUniformLocation(prog, 'uC3');
+  const uScale = gl.getUniformLocation(prog, 'uScale');
+  const uBright = gl.getUniformLocation(prog, 'uBright');
+  const uStars = gl.getUniformLocation(prog, 'uStars');
+  const uAudio = gl.getUniformLocation(prog, 'uAudio');
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let simTime = 0, last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!paused) {
+      simTime += dt * Number(props.speed || 0.9);
+      mx += (tx - mx) * 0.06;
+      my += (ty - my) * 0.06;
+      audioBoost *= 0.94;
+
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uTime, simTime);
+      gl.uniform2f(uMouse, mx, my);
+      gl.uniform3fv(uC1, hexToRgb(props.color1));
+      gl.uniform3fv(uC2, hexToRgb(props.color2));
+      gl.uniform3fv(uC3, hexToRgb(props.color3));
+      gl.uniform1f(uScale, Number(props.waveScale || 3.0));
+      gl.uniform1f(uBright, Number(props.brightness || 1.15));
+      gl.uniform1f(uStars, props.starsEnabled ? 1.0 : 0.0);
+      gl.uniform1f(uAudio, audioBoost);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

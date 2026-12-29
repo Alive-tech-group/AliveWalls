@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AliveWall.ico</ApplicationIcon>
+    <Platforms>x64;AnyCPU</Platforms>
+    <RootNamespace>AliveWall.App</RootNamespace>
+    <AssemblyName Condition="'$(UseFriendlyAppName)' != 'true'">AliveWall.App</AssemblyName>
+    <AssemblyName Condition="'$(UseFriendlyAppName)' == 'true'">AliveWall</AssemblyName>
+    <Version>1.0.1</Version>
+    <Product>AliveWall</Product>
+    <Authors>Mas_7er (Alive Tech Group)</Authors>
+    <Company>Alive Tech Group</Company>
+    <Copyright>Copyright © 2026 Alive Tech Group</Copyright>
+    <PackageProjectUrl>https://github.com/Alive-tech-group/AliveWalls</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Alive-tech-group/AliveWalls</RepositoryUrl>
+    <Description>Dynamic wallpaper engine for Windows 11 by Alive Tech Group.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <PackageReference Include="WPF-UI" Version="3.0.5" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AliveWall.Core\AliveWall.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\AliveWall.png" />
+    <EmbeddedResource Include="Assets\AliveWallAssets.bundle" Condition="'$(PublishSingleFile)' == 'true' and Exists('Assets\AliveWallAssets.bundle')" />
+    <None Include="Assets\AliveWall.ico" Condition="'$(PublishSingleFile)' != 'true'">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Assets\BuiltInWallpapers\**" Condition="'$(PublishSingleFile)' != 'true'">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Assets\Templates\**" Condition="'$(PublishSingleFile)' != 'true'">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Assets\Plugins\**" Condition="'$(PublishSingleFile)' != 'true' and '$(ExcludeBundledMpv)' != 'true'">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

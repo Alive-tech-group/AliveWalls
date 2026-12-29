@@ -1,0 +1,12 @@
+{
+  "AppVersion": "1.0.0",
+  "Id": "builtin-matrix-rain",
+  "Title": "Matrix Rain",
+  "Desc": "Classic glowing digital rain with customizable charset, glow, and colors.",
+  "Author": "Alive Tech Group",
+  "License": "MIT",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "",
+  "AccentHex": "#22C55E"
+}

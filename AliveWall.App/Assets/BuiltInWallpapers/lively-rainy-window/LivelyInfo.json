@@ -1,0 +1,26 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Rainy Window",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A riso-printed night window with rain, snow, fog or storms that can follow your local weather. Your cursor wipes the fog and the song you are playing prints on a ticket.",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio --system-nowplaying",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "rain",
+                 "lofi",
+                 "risograph",
+                 "cozy",
+                 "night",
+                 "window",
+                 "music",
+                 "interactive"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-rainy-window",
+    "Author":  "Lively Open Source"
+}

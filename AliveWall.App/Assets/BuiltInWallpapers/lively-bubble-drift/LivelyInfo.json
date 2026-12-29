@@ -1,0 +1,22 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Bubble Drift",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "Soft violet and coral bubbles drifting across a deep blue backdrop, melting into each other as they pass.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "bubbles",
+                 "abstract",
+                 "gradient",
+                 "calm"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-bubble-drift"
+}

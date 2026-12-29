@@ -1,0 +1,7 @@
+{
+  "depthStrength": { "type": "slider", "text": "Parallax Depth", "min": 0.2, "max": 2.5, "value": 1.1, "step": 0.1 },
+  "ambientMotion": { "type": "checkbox", "text": "Ambient Drift", "value": true },
+  "skyTop": { "type": "color", "text": "Sky Top Color", "value": "#1E1B4B" },
+  "horizonGlow": { "type": "color", "text": "Horizon Glow", "value": "#FB923C" },
+  "mountainTint": { "type": "color", "text": "Ridge Tint", "value": "#0F172A" }
+}

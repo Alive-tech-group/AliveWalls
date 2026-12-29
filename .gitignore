@@ -1,0 +1,21 @@
+# Build outputs
+bin/
+obj/
+Release/
+*.user
+*.suo
+*.cache
+.vs/
+.idea/
+
+# Installer temporary payloads & bundles
+AliveWall.Installer/Payload/
+AliveWall.App/Assets/AliveWallAssets.bundle
+
+# Large third-party mpv binary (>100 MB GitHub limit; auto-downloaded at runtime via MpvBootstrapper)
+AliveWall.App/Assets/Plugins/mpv/
+
+# Logs & local archives
+*.log
+*.tmp
+*.zip

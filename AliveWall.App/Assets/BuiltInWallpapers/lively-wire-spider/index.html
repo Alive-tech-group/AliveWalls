@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wire Spider</title>
+<script>
+// Registrato prima di tutto: un errore che uccide il resto resta visibile.
+(function(){
+  window.__errs = [];
+  function bar(msg){
+    window.__errs.push(msg);
+    var b = document.getElementById('errbar');
+    if (!b) { b = document.createElement('div'); b.id = 'errbar';
+      b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:6px 10px;background:#b00020;color:#fff;font:12px/1.3 monospace;z-index:99;white-space:pre-wrap';
+      (document.body || document.documentElement).appendChild(b); }
+    b.textContent = 'ERRORE: ' + window.__errs.slice(-3).join('  |  ');
+  }
+  window.addEventListener('error', function(e){ bar((e.message||'?') + ' @' + (e.lineno||'?')); });
+  window.addEventListener('unhandledrejection', function(e){ bar('promise: ' + (e.reason && e.reason.message || e.reason)); });
+})();
+</script>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;cursor:default}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #diag{position:fixed;right:14px;bottom:14px;padding:8px 10px;background:rgba(0,0,0,.72);color:#9fd;
+    font:11px/1.45 ui-monospace,Consolas,monospace;border:1px solid #234;white-space:pre;display:none;z-index:9;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="fg"></canvas>
+<div id="diag"></div>
+<script>
+(function(){
+'use strict';
+
+// ---------------------------------------------------------------- parametri
+var P = {
+  // interazione
+  velocita: 55,        // 0-100 -> velocità massima del corpo
+  distanza: 40,        // px a 1080p: dove si ferma rispetto al cursore
+  inerzia: 45,         // 0-100 -> quanto è pesante l'accelerazione
+  vagabonda: true,     // a mouse fermo gira da solo
+  attesa: 6,           // secondi di mouse fermo prima di vagabondare
+  // corpo
+  zampe: 8,
+  segmenti: 3,
+  taglia: 100,         // %
+  passo: 35,           // 0-100 lunghezza del passo
+  asimmetria: 55,      // 0-100 varietà delle zampe
+  seme: 7,
+  // aspetto
+  colZampe: '#6c6cf5',
+  colGiunture: '#ffffff',
+  colAnelli: '#1f2fa8',
+  colCorpo: '#96dcc4',
+  colTesta: '#f8d8e9',
+  colSfondo: '#000000',
+  spessore: 15,        // decimi di px
+  bagliore: 30,
+  griglia: 10,         // 0-100
+  scia: 35,            // durata dell'anello lasciato (0-100)
+  stile: 0,            // 0 personalizzato, altrimenti un preset che decide tutto l'aspetto
+  formaZampe: 0, formaCorpo: 0, piedi: 0, palette: 0,
+  galleria: false,     // mostra le anteprime degli stili sul desktop
+  qualita: 1,          // 0 eco 30fps, 1 fluida 60fps
+  diagnostica: false
+};
+
+// ---------------------------------------------------------------- utilità
+function clamp(v,a,b){ return v<a?a:v>b?b:v; }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function smooth(t){ t=clamp(t,0,1); return t*t*(3-2*t); }
+function angDiff(a,b){ var d=b-a; while(d>Math.PI)d-=2*Math.PI; while(d<-Math.PI)d+=2*Math.PI; return d; }
+function rng(seed){ var s = (seed>>>0) || 1; return function(){ s^=s<<13; s>>>=0; s^=s>>>17; s^=s<<5; s>>>=0; return (s%100000)/100000; }; }
+
+// ---------------------------------------------------------------- canvas
+var bg = document.getElementById('bg'), fg = document.getElementById('fg');
+var bctx = bg.getContext('2d'), ctx = fg.getContext('2d');
+var W = 0, H = 0, DPR = 1, S = 1;   // S = scala rispetto a 1080p * taglia
+
+function resize(){
+  W = window.innerWidth || 1920; H = window.innerHeight || 1080;
+  DPR = Math.min(window.devicePixelRatio || 1, P.qualita ? 1.5 : 1);
+  [bg,fg].forEach(function(c){ c.width = Math.round(W*DPR); c.height = Math.round(H*DPR); });
+  S = Math.min(W, H) / 1080 * (P.taglia/100);
+  drawBackground();
+  buildSpider(true);
+}
+
+function drawBackground(){
+  bctx.setTransform(DPR,0,0,DPR,0,0);
+  bctx.fillStyle = P.colSfondo; bctx.fillRect(0,0,W,H);
+  if (P.griglia <= 0) return;
+  var g = Math.max(24, 64 * Math.min(W,H)/1080);
+  bctx.strokeStyle = 'rgba(120,130,200,' + (P.griglia/100*0.16).toFixed(3) + ')';
+  bctx.lineWidth = 1;
+  bctx.beginPath();
+  for (var x = (W/2)%g; x < W; x += g){ bctx.moveTo(Math.round(x)+.5,0); bctx.lineTo(Math.round(x)+.5,H); }
+  for (var y = (H/2)%g; y < H; y += g){ bctx.moveTo(0,Math.round(y)+.5); bctx.lineTo(W,Math.round(y)+.5); }
+  bctx.stroke();
+}
+
+// ---------------------------------------------------------------- il ragno
+var body = { x: 0, y: 0, vx: 0, vy: 0, h: -0.4, bob: 0 };
+var legs = [], ghosts = [];
+
+function buildSpider(keepPos){
+  var r = rng(P.seme*7919 + 13);
+  var n = Math.max(2, Math.round(P.zampe/2)*2), pairs = n/2;
+  var seg = LOOK.seg || 3;
+  var asym = P.asimmetria/100;
+  if (!keepPos || !body.x){ body.x = W*0.58; body.y = H*0.55; body.vx = body.vy = 0; }
+  var old = legs; legs = [];
+  for (var k = 0; k < pairs; k++){
+    for (var side = -1; side <= 1; side += 2){
+      var t = pairs === 1 ? 0.5 : k/(pairs-1);
+      var base = lerp(0.62, 2.45, t);                      // rad, dal davanti al dietro
+      var ang = side * (base + (r()-0.5)*0.45*asym);
+      var reach = 175*S * (1 + (r()-0.5)*0.75*asym) * lerp(1.0, 0.92, Math.abs(t-0.35));
+      // lunghezze dei segmenti: non uguali, come nel riferimento
+      var lens = [], tot = 0;
+      for (var i = 0; i < seg; i++){ var l = 0.7 + r()*0.6*Math.max(asym,0.25); lens.push(l); tot += l; }
+      for (i = 0; i < seg; i++) lens[i] *= reach/tot;
+      var leg = {
+        side: side, k: k, ang: ang, reach: reach, lens: lens,
+        // ginocchia speculari fra i due lati (come un ragno vero), con qualche eccezione
+        bend: side * (t < 0.5 ? -1 : 1) * (r() < 0.3*asym ? -1 : 1),
+        arcSide: side * (t < 0.5 ? 1 : -1),
+        restF: lerp(0.64, 0.80, r()),
+        joints: [], plant: {x:0,y:0}, foot: {x:0,y:0},
+        step: null, lastStep: -1, idx: legs.length
+      };
+      var rp = restPoint(leg);
+      leg.plant.x = leg.foot.x = rp.x; leg.plant.y = leg.foot.y = rp.y;
+      var hp = hipPoint(leg);
+      for (i = 0; i <= seg; i++){
+        var f = i/seg, off = (i>0 && i<seg) ? (LOOK.arc ? leg.arcSide*Math.sin(Math.PI*f)*0.8 : leg.bend * (i%2 ? 1 : -0.7)) * reach*0.18 : 0;
+        var dx = rp.x-hp.x, dy = rp.y-hp.y, d = Math.hypot(dx,dy)||1;
+        leg.joints.push({ x: hp.x + dx*f - dy/d*off, y: hp.y + dy*f + dx/d*off });
+      }
+      legs.push(leg);
+    }
+  }
+  ghosts.length = 0;
+}
+
+function bodyDims(){ return { L: 34*S, Wd: 21*S }; }
+function hipPoint(leg){
+  var d = bodyDims(), a = body.h + leg.ang;
+  var lx = Math.cos(leg.ang) * d.L*0.30, ly = Math.sin(leg.ang) * d.Wd*0.42;   // nel riferimento dell'addome
+  var c = Math.cos(body.h), s = Math.sin(body.h);
+  return { x: body.x + lx*c - ly*s, y: body.y + lx*s + ly*c };
+}
+function restPoint(leg){
+  // le zampe curve stanno più distese: con troppo gioco si arricciano
+  var a = body.h + leg.ang, d = leg.reach * (LOOK.arc ? Math.min(0.88, leg.restF*1.18) : leg.restF);
+  return { x: body.x + Math.cos(a)*d, y: body.y + Math.sin(a)*d };
+}
+
+// ---------------------------------------------------------------- input
+var ptr = { x: -1, y: -1, last: -1e9, inside: false, events: 0 };
+function onMove(e){
+  ptr.x = e.clientX; ptr.y = e.clientY; ptr.last = now(); ptr.inside = true; ptr.events++;
+}
+document.addEventListener('mousemove', onMove, { passive: true });
+document.addEventListener('pointermove', onMove, { passive: true });
+document.addEventListener('mouseleave', function(){ ptr.inside = false; }, { passive: true });
+
+function now(){ return performance.now()/1000; }
+
+// vagabondaggio: punti lenti, evitando l'angolo delle icone (alto a sinistra)
+var wander = { x: 0, y: 0, wait: 0, set: false };
+function pickWander(){
+  for (var i = 0; i < 20; i++){
+    var x = lerp(W*0.12, W*0.88, Math.random()), y = lerp(H*0.15, H*0.85, Math.random());
+    if (x < W*0.34 && y < H*0.45) continue;
+    if (Math.hypot(x-body.x, y-body.y) < Math.min(W,H)*0.18) continue;
+    wander.x = x; wander.y = y; wander.set = true; return;
+  }
+  wander.x = W*0.6; wander.y = H*0.55; wander.set = true;
+}
+
+// ---------------------------------------------------------------- simulazione
+var simT = 0, mode = 'wander';
+
+function update(dt){
+  simT += dt;
+  var t = now();
+  var following = ptr.x >= 0 && ptr.inside && (!P.vagabonda || t - ptr.last < P.attesa);
+  var tx, ty, stopR, speedMul = 1;
+  if (following){
+    mode = 'segue'; tx = ptr.x; ty = ptr.y; stopR = P.distanza * Math.min(W,H)/1080;
+    wander.set = false;
+  } else {
+    mode = 'vagabonda';
+    if (!wander.set) pickWander();
+    tx = wander.x; ty = wander.y; stopR = 8*S; speedMul = 0.32;
+    if (Math.hypot(tx-body.x, ty-body.y) < 20*S + stopR){
+      wander.wait -= dt;
+      if (wander.wait <= 0 && Math.hypot(body.vx, body.vy) < 12*S){ pickWander(); wander.wait = 1.2 + Math.random()*2.8; }
+    }
+  }
+
+  // arrivo morbido: la velocità desiderata si spegne vicino al bersaglio
+  var dx = tx - body.x, dy = ty - body.y, d = Math.hypot(dx, dy);
+  var vmax = lerp(160, 1100, P.velocita/100) * Math.min(W,H)/1080 * speedMul;
+  var slowR = 140 * S + vmax*0.18;
+  var want = vmax * smooth((d - stopR) / slowR);
+  var dvx = d > 1e-3 ? dx/d*want : 0, dvy = d > 1e-3 ? dy/d*want : 0;
+  var acc = lerp(9, 2.2, P.inerzia/100);
+  var k = 1 - Math.exp(-acc*dt);
+  body.vx += (dvx - body.vx)*k; body.vy += (dvy - body.vy)*k;
+  body.x += body.vx*dt; body.y += body.vy*dt;
+  body.x = clamp(body.x, -W*0.1, W*1.1); body.y = clamp(body.y, -H*0.1, H*1.1);
+
+  // direzione: dove va; da fermo guarda il bersaglio
+  var sp = Math.hypot(body.vx, body.vy);
+  var th = sp > 25*S ? Math.atan2(body.vy, body.vx) : (d > 4 ? Math.atan2(dy, dx) : body.h);
+  var turn = sp > 25*S ? 7 : 2.2;
+  body.h += angDiff(body.h, th) * (1 - Math.exp(-turn*dt));
+
+  // respiro lento, anche da fermo: mai una scena congelata
+  body.bob = Math.sin(simT*1.7)*0.6 + Math.sin(simT*0.61+1.3)*0.4;
+
+  stepLegs(dt, sp);
+  for (var i = 0; i < legs.length; i++) solveLeg(legs[i], dt);
+  for (i = ghosts.length-1; i >= 0; i--){ ghosts[i].life -= dt; if (ghosts[i].life <= 0) ghosts.splice(i,1); }
+}
+
+function isStepping(i){ return legs[i] && legs[i].step; }
+function neighbourStepping(leg){
+  for (var i = 0; i < legs.length; i++){
+    var o = legs[i]; if (o === leg || !o.step) continue;
+    if (o.side === leg.side && Math.abs(o.k - leg.k) === 1) return true;   // stessa fila, vicine
+    if (o.side !== leg.side && o.k === leg.k) return true;                  // dirimpettaie
+  }
+  return false;
+}
+
+function stepLegs(dt, sp){
+  var active = 0, i, leg;
+  var dur = clamp(0.30 - sp/(2200*Math.max(S,0.3)), 0.085, 0.30);
+  for (i = 0; i < legs.length; i++){
+    leg = legs[i];
+    if (!leg.step) continue;
+    active++;
+    leg.step.t += dt / leg.step.dur;
+    var u = smooth(leg.step.t);
+    var fx = lerp(leg.step.fx, leg.plant.x, u), fy = lerp(leg.step.fy, leg.plant.y, u);
+    // "sollevamento": in pianta è un arco verso l'esterno
+    var ox = fx - body.x, oy = fy - body.y, ol = Math.hypot(ox,oy)||1;
+    var lift = Math.sin(Math.PI*clamp(leg.step.t,0,1)) * leg.reach*0.10;
+    leg.foot.x = fx + ox/ol*lift; leg.foot.y = fy + oy/ol*lift;
+    leg.lift = lift;
+    if (leg.step.t >= 1){ leg.step = null; leg.foot.x = leg.plant.x; leg.foot.y = leg.plant.y; leg.lift = 0; leg.lastStep = simT; }
+  }
+  var maxActive = Math.ceil(legs.length/2) + (sp > 500*S ? 2 : 0);
+  var thr = lerp(0.16, 0.60, P.passo/100);
+  // candidati ordinati per errore
+  var cand = [];
+  for (i = 0; i < legs.length; i++){
+    leg = legs[i]; if (leg.step) continue;
+    var rp = restPoint(leg), hp = hipPoint(leg);
+    var err = Math.hypot(leg.plant.x - rp.x, leg.plant.y - rp.y) / leg.reach;
+    var over = Math.hypot(leg.plant.x - hp.x, leg.plant.y - hp.y) > leg.reach*0.97;
+    // a fermo le zampe si riassestano con calma
+    var settle = sp < 10*S && err > 0.07 && simT - leg.lastStep > 0.9;
+    if (err > thr || over || settle) cand.push({ leg: leg, err: err + (over?9:0), rp: rp });
+  }
+  cand.sort(function(a,b){ return b.err - a.err; });
+  for (i = 0; i < cand.length && active < maxActive; i++){
+    leg = cand[i].leg;
+    if (neighbourStepping(leg) && cand[i].err < 9) continue;
+    // il piede va AVANTI al punto di riposo: dove sarà il corpo a fine passo, più mezzo passo
+    var jit = (Math.random()-0.5) * leg.reach * 0.07;
+    var ahead = sp > 1 ? Math.min(sp*dur*0.9, thr*leg.reach*0.75) / sp : 0;
+    var nx = cand[i].rp.x + body.vx*(dur + ahead) + jit, ny = cand[i].rp.y + body.vy*(dur + ahead) - jit;
+    // mai oltre la lunghezza della zampa
+    var hp2 = hipPoint(leg), ddx = nx - hp2.x, ddy = ny - hp2.y, dd = Math.hypot(ddx,ddy);
+    var maxd = leg.reach*0.9;
+    if (dd > maxd){ nx = hp2.x + ddx/dd*maxd; ny = hp2.y + ddy/dd*maxd; }
+    if (P.scia > 0) ghosts.push({ x: leg.plant.x, y: leg.plant.y, life: lerp(0.15, 1.6, P.scia/100), max: lerp(0.15, 1.6, P.scia/100) });
+    leg.step = { fx: leg.foot.x, fy: leg.foot.y, t: 0, dur: dur * lerp(0.9, 1.1, Math.random()) };
+    leg.plant.x = nx; leg.plant.y = ny;
+    active++;
+  }
+}
+
+// FABRIK a partire dalla posa precedente, con una spinta laterale sulle
+// giunture: tiene la zampa spezzata a zig-zag come nel riferimento.
+function solveLeg(leg, dt){
+  var J = leg.joints, n = J.length - 1, lens = leg.lens, i;
+  var hp = hipPoint(leg), tgt = leg.foot;
+  var dx = tgt.x - hp.x, dy = tgt.y - hp.y, d = Math.hypot(dx,dy) || 1;
+  var px = -dy/d, py = dx/d;
+  var total = 0; for (i = 0; i < n; i++) total += lens[i];
+  // "memoria di forma": ogni giuntura viene tirata verso una posa ideale (zig-zag o arco,
+  // più piatta quanto più la zampa è tesa). Toglie i nodi che FABRIK da solo accumula.
+  var slack = Math.sqrt(Math.max(0, 1 - Math.min(1, d/total)*Math.min(1, d/total)));
+  var pull = 1 - Math.exp(-(LOOK.arc ? 7 : 4.5) * Math.min(dt, 0.05));
+  for (i = 1; i < n; i++){
+    var f = i/n;
+    var off = (LOOK.arc ? leg.arcSide * Math.sin(Math.PI*f) * 0.38 : leg.bend * (i%2 ? 1 : -0.7) * 0.5) * total * slack;
+    var ix = hp.x + dx*f + px*off, iy = hp.y + dy*f + py*off;
+    J[i].x += (ix - J[i].x)*pull; J[i].y += (iy - J[i].y)*pull;
+  }
+  if (d >= total){
+    J[0].x = hp.x; J[0].y = hp.y;
+    for (i = 1; i <= n; i++){ J[i].x = J[i-1].x + dx/d*lens[i-1]; J[i].y = J[i-1].y + dy/d*lens[i-1]; }
+    return;
+  }
+  for (var it = 0; it < 6; it++){
+    J[n].x = tgt.x; J[n].y = tgt.y;
+    for (i = n-1; i >= 0; i--){
+      var ax = J[i].x - J[i+1].x, ay = J[i].y - J[i+1].y, al = Math.hypot(ax,ay) || 1;
+      J[i].x = J[i+1].x + ax/al*lens[i]; J[i].y = J[i+1].y + ay/al*lens[i];
+    }
+    J[0].x = hp.x; J[0].y = hp.y;
+    for (i = 1; i <= n; i++){
+      var bx = J[i].x - J[i-1].x, by = J[i].y - J[i-1].y, bl = Math.hypot(bx,by) || 1;
+      J[i].x = J[i-1].x + bx/bl*lens[i-1]; J[i].y = J[i-1].y + by/bl*lens[i-1];
+    }
+  }
+}
+
+// ---------------------------------------------------------------- aspetto
+// Forme, corpi, piedi e palette sono indipendenti; uno "stile" li imposta tutti insieme.
+var FORME = ['Segmenti dritti','Tubi','Curve morbide','Perline','Affusolate','Tratteggio','Costellazione'];
+var CORPI = ['Rettangolo','Rombo','Cerchio','Doppio','Solo testa','Esagono'];
+var PIEDI = ['Anelli','Punti','Mirino','Niente'];
+var PALETTE = [
+  null, // 0 = personalizzata: usa i colori del pannello
+  { n:'Wire blue',   z:'#6c6cf5', g:'#ffffff', a:'#1f2fa8', c:'#96dcc4', t:'#f8d8e9' },
+  { n:'Ember',      z:'#c9474f', g:'#ffc2b0', a:'#5c1c22', c:'#ff8a72', t:'#fff0e4' },
+  { n:'Mantis',    z:'#9fe39a', g:'#eaffe2', a:'#1e4a2c', c:'#c4f5b0', t:'#ff3fd0' },
+  { n:'Orchid',   z:'#e0607f', g:'#8ff0cf', a:'#26308c', c:'#e8567c', t:'#ff4fe0' },
+  { n:'Ice',   z:'#8fd0ff', g:'#ffffff', a:'#1b4466', c:'#d2f3ff', t:'#7fe9ff' },
+  { n:'Gold',        z:'#d9b25a', g:'#fff3cf', a:'#4d3812', c:'#f0d48a', t:'#ff9a4a' },
+  { n:'Neon',       z:'#00eaff', g:'#ff2bd6', a:'#3c0c72', c:'#ff2bd6', t:'#fff200' },
+  { n:'Monochrome',  z:'#d6d6dc', g:'#ffffff', a:'#44444c', c:'#eeeeee', t:'#ffffff' }
+];
+var STILI = [
+  null, // 0 = personalizzato
+  { n:'Wire',          formaZampe:0, formaCorpo:0, piedi:0, palette:1, segmenti:3, spessore:15, bagliore:30 },
+  { n:'Ember',         formaZampe:0, formaCorpo:0, piedi:1, palette:2, segmenti:2, spessore:12, bagliore:15 },
+  { n:'Mantis',       formaZampe:1, formaCorpo:0, piedi:0, palette:3, segmenti:3, spessore:12, bagliore:20 },
+  { n:'Orchid',      formaZampe:3, formaCorpo:1, piedi:0, palette:4, segmenti:6, spessore:14, bagliore:25 },
+  { n:'Tentacles',     formaZampe:2, formaCorpo:2, piedi:3, palette:5, segmenti:7, spessore:20, bagliore:40 },
+  { n:'Ink',    formaZampe:4, formaCorpo:3, piedi:3, palette:8, segmenti:3, spessore:22, bagliore:0 },
+  { n:'Constellation', formaZampe:6, formaCorpo:4, piedi:2, palette:6, segmenti:4, spessore:10, bagliore:60 },
+  { n:'Neon',          formaZampe:5, formaCorpo:5, piedi:0, palette:7, segmenti:3, spessore:22, bagliore:80 }
+];
+var LOOK = {};
+function applyLook(){
+  var st = STILI[P.stile|0] || null;
+  function g(k){ return st && (k in st) ? st[k] : P[k]; }
+  var pal = PALETTE[g('palette')|0] || null;
+  var prevSeg = LOOK.seg;
+  LOOK = {
+    forma: g('formaZampe')|0, corpo: g('formaCorpo')|0, piedi: g('piedi')|0,
+    seg: clamp(Math.round(g('segmenti')), 2, 8),
+    spessore: g('spessore'), bagliore: g('bagliore'),
+    z: pal ? pal.z : P.colZampe, gi: pal ? pal.g : P.colGiunture, a: pal ? pal.a : P.colAnelli,
+    c: pal ? pal.c : P.colCorpo, t: pal ? pal.t : P.colTesta
+  };
+  // le forme curve piegano la zampa ad arco, le dritte a zig-zag
+  LOOK.arc = LOOK.forma === 2 || LOOK.forma === 3 || LOOK.forma === 4;
+  return prevSeg !== LOOK.seg;
+}
+
+// ---------------------------------------------------------------- disegno
+function hexA(hex, a){
+  var h = String(hex||'#fff').replace('#',''); if (h.length === 3) h = h.replace(/(.)/g,'$1$1');
+  if (h.length >= 8) h = h.slice(h.length-6);
+  var n = parseInt(h,16) || 0;
+  return 'rgba(' + (n>>16&255) + ',' + (n>>8&255) + ',' + (n&255) + ',' + a + ')';
+}
+
+// catena liscia: curve quadratiche con i vertici come controllo, campionate
+function smoothPts(J, per){
+  var out = [{x:J[0].x, y:J[0].y}], n = J.length - 1;
+  if (n < 2){ out.push({x:J[n].x,y:J[n].y}); return out; }
+  var sx = J[0].x, sy = J[0].y;
+  for (var i = 1; i < n; i++){
+    var ex = i < n-1 ? (J[i].x + J[i+1].x)/2 : J[n].x, ey = i < n-1 ? (J[i].y + J[i+1].y)/2 : J[n].y;
+    for (var k = 1; k <= per; k++){
+      var t = k/per, u = 1-t;
+      out.push({ x: u*u*sx + 2*u*t*J[i].x + t*t*ex, y: u*u*sy + 2*u*t*J[i].y + t*t*ey });
+    }
+    sx = ex; sy = ey;
+  }
+  return out;
+}
+function pathLegs(curved){
+  ctx.beginPath();
+  for (var i = 0; i < legs.length; i++){
+    var J = legs[i].joints, n = J.length - 1, j;
+    ctx.moveTo(J[0].x, J[0].y);
+    if (!curved || n < 2){ for (j = 1; j <= n; j++) ctx.lineTo(J[j].x, J[j].y); continue; }
+    for (j = 1; j < n-1; j++) ctx.quadraticCurveTo(J[j].x, J[j].y, (J[j].x+J[j+1].x)/2, (J[j].y+J[j+1].y)/2);
+    ctx.quadraticCurveTo(J[n-1].x, J[n-1].y, J[n].x, J[n].y);
+  }
+}
+function dots(pts, r){ ctx.beginPath(); for (var i = 0; i < pts.length; i++){ ctx.moveTo(pts[i].x + r, pts[i].y); ctx.arc(pts[i].x, pts[i].y, r, 0, Math.PI*2); } ctx.fill(); }
+function tips(){ var a = []; for (var i = 0; i < legs.length; i++){ var J = legs[i].joints; a.push(J[J.length-1]); } return a; }
+function inner(){ var a = []; for (var i = 0; i < legs.length; i++){ var J = legs[i].joints; for (var j = 1; j < J.length-1; j++) a.push(J[j]); } return a; }
+
+function glowStroke(lw, mult, alpha){
+  if (LOOK.bagliore <= 0) return;
+  ctx.strokeStyle = hexA(LOOK.z, (LOOK.bagliore/100*alpha).toFixed(3));
+  ctx.lineWidth = lw*mult; ctx.stroke();
+}
+
+function drawLegs(lw){
+  var f = LOOK.forma, us = Math.max(0.7, S), jr = 1.9*us, i, j;
+  ctx.setLineDash([]);
+  if (f === 0 || f === 5){                       // dritti / tratteggio
+    pathLegs(false);
+    glowStroke(lw, 5, 0.16);
+    if (f === 5) ctx.setLineDash([7*us, 5*us]);
+    ctx.strokeStyle = LOOK.z; ctx.lineWidth = lw; ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = LOOK.gi; dots(inner(), jr); dots(tips(), jr);
+  } else if (f === 1){                           // tubi: contorno doppio
+    var tw = Math.max(lw*3.2, 4.5*us);
+    pathLegs(false);
+    glowStroke(tw, 2.2, 0.12);
+    ctx.strokeStyle = LOOK.z; ctx.lineWidth = tw; ctx.stroke();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineWidth = Math.max(1, tw - 2*Math.max(1, lw*0.8)); ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = hexA(LOOK.z, 0.18); ctx.stroke();       // un velo dentro il tubo
+    ctx.fillStyle = LOOK.gi; dots(tips(), jr*1.1);
+  } else if (f === 2){                           // curve morbide
+    pathLegs(true);
+    glowStroke(lw, 5, 0.16);
+    ctx.strokeStyle = LOOK.z; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = LOOK.gi; dots(tips(), jr*1.2);
+  } else if (f === 3){                           // perline: trattini e puntini alternati lungo la curva
+    var step = 7*us, dash = [], bead = [];
+    for (i = 0; i < legs.length; i++){
+      var pts = smoothPts(legs[i].joints, 10), acc = 0, k = 0;
+      for (j = 1; j < pts.length; j++){
+        var dx = pts[j].x - pts[j-1].x, dy = pts[j].y - pts[j-1].y, dl = Math.hypot(dx,dy);
+        acc += dl;
+        while (acc >= step){
+          acc -= step; var t = 1 - acc/(dl||1);
+          var p = { x: pts[j-1].x + dx*t, y: pts[j-1].y + dy*t, dx: dx/(dl||1), dy: dy/(dl||1) };
+          (k++ % 2 ? bead : dash).push(p);
+        }
+      }
+    }
+    if (LOOK.bagliore > 0){ pathLegs(true); glowStroke(lw, 4, 0.10); }
+    ctx.strokeStyle = LOOK.z; ctx.lineWidth = lw; ctx.beginPath();
+    for (i = 0; i < dash.length; i++){ var q = dash[i], h = step*0.32; ctx.moveTo(q.x - q.dx*h, q.y - q.dy*h); ctx.lineTo(q.x + q.dx*h, q.y + q.dy*h); }
+    ctx.stroke();
+    ctx.fillStyle = LOOK.gi; dots(bead, Math.max(1.2, lw*0.9)); dots(tips(), jr*1.1);
+  } else if (f === 4){                           // affusolate: pennellata piena, spessa all'anca, sottile in punta
+    ctx.beginPath();
+    for (i = 0; i < legs.length; i++){
+      var P2 = smoothPts(legs[i].joints, 8), L = [], R = [], n = P2.length, w0 = lw*2.6, w1 = lw*0.25;
+      for (j = 0; j < n; j++){
+        var a = P2[Math.max(0,j-1)], b = P2[Math.min(n-1,j+1)], tx = b.x - a.x, ty = b.y - a.y, tl = Math.hypot(tx,ty)||1;
+        var w = lerp(w0, w1, j/(n-1)) * (0.8 + 0.2*Math.sin(j*0.9 + i));
+        L.push({ x: P2[j].x - ty/tl*w, y: P2[j].y + tx/tl*w }); R.push({ x: P2[j].x + ty/tl*w, y: P2[j].y - tx/tl*w });
+      }
+      ctx.moveTo(L[0].x, L[0].y);
+      for (j = 1; j < n; j++) ctx.lineTo(L[j].x, L[j].y);
+      for (j = n-1; j >= 0; j--) ctx.lineTo(R[j].x, R[j].y);
+      ctx.closePath();
+    }
+    if (LOOK.bagliore > 0){ ctx.fillStyle = hexA(LOOK.z, (LOOK.bagliore/100*0.14).toFixed(3)); ctx.lineWidth = lw*4; ctx.strokeStyle = ctx.fillStyle; ctx.stroke(); }
+    ctx.fillStyle = LOOK.z; ctx.fill();
+  } else {                                       // costellazione: fili tenui, giunture a stella
+    pathLegs(false);
+    glowStroke(lw, 5, 0.10);
+    ctx.strokeStyle = hexA(LOOK.z, 0.55); ctx.lineWidth = lw; ctx.stroke();
+    var st = inner().concat(tips()), sr = 4.2*us, tw2 = 0.5 + 0.5*Math.sin(simT*2.3);
+    if (LOOK.bagliore > 0){ ctx.fillStyle = hexA(LOOK.gi, (LOOK.bagliore/100*0.25).toFixed(3)); dots(st, jr*3); }
+    ctx.strokeStyle = LOOK.gi; ctx.lineWidth = Math.max(0.7, lw*0.6); ctx.beginPath();
+    for (i = 0; i < st.length; i++){
+      var r2 = sr * (0.7 + 0.5*Math.abs(Math.sin(i*1.7 + simT*1.3)));
+      ctx.moveTo(st[i].x - r2, st[i].y); ctx.lineTo(st[i].x + r2, st[i].y);
+      ctx.moveTo(st[i].x, st[i].y - r2); ctx.lineTo(st[i].x, st[i].y + r2);
+    }
+    ctx.stroke();
+    ctx.fillStyle = LOOK.gi; dots(st, jr*0.9);
+  }
+}
+
+function drawFeet(){
+  var p = LOOK.piedi, us = Math.max(0.7,S), ringR = 7*S, i, leg;
+  if (p === 3) return;
+  function mark(x, y, style, alpha){
+    if (p === 0){ ctx.moveTo(x + ringR, y); ctx.arc(x, y, ringR, 0, Math.PI*2); }
+    else if (p === 1){ ctx.moveTo(x + 3.2*us, y); ctx.arc(x, y, 3.2*us, 0, Math.PI*2); }
+    else {
+      var r = ringR*0.75, g = ringR*1.35;
+      ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI*2);
+      ctx.moveTo(x - g, y); ctx.lineTo(x - r*0.5, y); ctx.moveTo(x + r*0.5, y); ctx.lineTo(x + g, y);
+      ctx.moveTo(x, y - g); ctx.lineTo(x, y - r*0.5); ctx.moveTo(x, y + r*0.5); ctx.lineTo(x, y + g);
+    }
+  }
+  var fill = p === 1;
+  ctx.lineWidth = (p === 2 ? 1.2 : 1.8)*us;
+  for (i = 0; i < ghosts.length; i++){
+    var gh = ghosts[i], al = (gh.life/gh.max*gh.life/gh.max*0.7).toFixed(3);
+    ctx.beginPath(); mark(gh.x, gh.y);
+    if (fill){ ctx.fillStyle = hexA(LOOK.a, al); ctx.fill(); } else { ctx.strokeStyle = hexA(LOOK.a, al); ctx.stroke(); }
+  }
+  ctx.beginPath();
+  for (i = 0; i < legs.length; i++){ leg = legs[i]; mark(leg.plant.x, leg.plant.y); }
+  if (fill){ ctx.fillStyle = LOOK.a; ctx.fill(); } else { ctx.strokeStyle = LOOK.a; ctx.stroke(); }
+}
+
+function drawBody(lw){
+  var d = bodyDims(), L = d.L, Wd = d.Wd, hr = 7*S, hx = L*0.2, b = LOOK.corpo;
+  var bob = 1 + body.bob*0.025;
+  ctx.save();
+  ctx.translate(body.x, body.y); ctx.rotate(body.h); ctx.scale(bob, 1/bob);
+  ctx.beginPath();
+  if (b === 0){ roundRect(-L/2, -Wd/2, L, Wd, 3*S); }
+  else if (b === 1){ var r = Wd*0.78; ctx.moveTo(r*1.25,0); ctx.lineTo(0,r); ctx.lineTo(-r*1.25,0); ctx.lineTo(0,-r); ctx.closePath(); hx = r*0.35; }
+  else if (b === 2){ ctx.arc(0, 0, Wd*0.62, 0, Math.PI*2); hx = Wd*0.22; hr = 6*S; }
+  else if (b === 3){ ctx.ellipse(-L*0.28, 0, L*0.42, Wd*0.5, 0, 0, Math.PI*2); ctx.moveTo(L*0.42 + Wd*0.34, 0); ctx.arc(L*0.42, 0, Wd*0.34, 0, Math.PI*2); hx = L*0.42; hr = 4.5*S; }
+  else if (b === 5){ var rh = Wd*0.66; for (var k = 0; k < 6; k++){ var a = k/6*Math.PI*2; ctx[k?'lineTo':'moveTo'](Math.cos(a)*rh*1.15, Math.sin(a)*rh); } ctx.closePath(); hx = rh*0.3; hr = 6*S; }
+  if (b !== 4){
+    ctx.fillStyle = hexA(P.colSfondo, 0.78); ctx.fill();
+    if (LOOK.bagliore > 0){ ctx.strokeStyle = hexA(LOOK.c, (LOOK.bagliore/100*0.18).toFixed(3)); ctx.lineWidth = lw*4; ctx.stroke(); }
+    ctx.strokeStyle = LOOK.c; ctx.lineWidth = lw*1.1; ctx.stroke();
+  } else { hx = 0; hr = 8*S; }
+  if (LOOK.bagliore > 0){
+    ctx.fillStyle = hexA(LOOK.t, (LOOK.bagliore/100*0.22).toFixed(3));
+    ctx.beginPath(); ctx.arc(hx, 0, hr*1.9, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.fillStyle = LOOK.t;
+  ctx.beginPath(); ctx.arc(hx, 0, hr, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  var lw = Math.max(0.6, LOOK.spessore/10 * Math.max(0.7, S));
+  drawFeet();
+  drawLegs(lw);
+  drawBody(lw);
+}
+function roundRect(x,y,w,h,r){
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+
+// ---------------------------------------------------------------- loop
+var running = true, raf = 0, lastT = 0, fpsN = 0, fpsT = 0, fpsShown = 0, costMs = 0, frames = 0;
+function frame(ts){
+  raf = 0;
+  if (!running) return;
+  var t = ts/1000;
+  var cap = P.qualita ? 0 : 1/30;
+  if (cap && lastT && t - lastT < cap - 0.002){ raf = requestAnimationFrame(frame); return; }
+  var dt = lastT ? Math.min(t - lastT, 0.1) : 1/60; lastT = t;
+  var t0 = performance.now();
+  // sotto-passi fissi: la fisica è identica a 30 e a 60 fps
+  var steps = Math.max(1, Math.ceil(dt / (1/120)));
+  for (var i = 0; i < steps; i++) update(dt/steps);
+  render();
+  if (previews.length) stepPreviews(dt);
+  costMs = costMs*0.9 + (performance.now()-t0)*0.1;
+  frames++; fpsN++;
+  if (t - fpsT >= 1){ fpsShown = fpsN/(t-fpsT); fpsN = 0; fpsT = t; }
+  raf = requestAnimationFrame(frame);
+}
+function start(){ if (running && raf) return; running = true; lastT = 0; if (!raf) raf = requestAnimationFrame(frame); }
+function stop(){ running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
+
+// ---------------------------------------------------------------- diagnostica
+var diag = document.getElementById('diag'), propsSeen = 0;
+setInterval(function(){
+  if (!P.diagnostica){ diag.style.display = 'none'; return; }
+  diag.style.display = 'block';
+  diag.textContent =
+    'Wire Spider\n' +
+    'fps: ' + fpsShown.toFixed(0) + (P.qualita ? ' (cap monitor)' : ' (cap 30)') + '   frame: ' + costMs.toFixed(2) + ' ms\n' +
+    'mouse: ' + (ptr.events ? ptr.events + ' eventi' : 'MAI ARRIVATO') + '   modo: ' + mode + '\n' +
+    'stile: ' + (STILI[P.stile|0] ? STILI[P.stile|0].n : 'personalizzato') + '   forma: ' + FORME[LOOK.forma] + '   corpo: ' + CORPI[LOOK.corpo] + '\n' +
+    'zampe: ' + legs.length + ' x ' + (legs[0] ? legs[0].lens.length : 0) + ' segm.   passi attivi: ' + legs.filter(function(l){return l.step;}).length + '\n' +
+    'proprieta ricevute: ' + propsSeen + '   in pausa: ' + (!running) + '\n' +
+    'errori: ' + (window.__errs.length ? window.__errs.slice(-1)[0] : 'nessuno');
+}, 250);
+
+// ---------------------------------------------------------------- anteprime degli stili
+// Ogni anteprima è un ragno vero con il suo stato: prima di muoverla si scambiano le
+// variabili globali del motore (corpo, zampe, contesto, scala...) e poi si rimettono.
+var previews = [];
+function snap(){ return { body:body, legs:legs, ghosts:ghosts, LOOK:LOOK, S:S, W:W, H:H, DPR:DPR, ctx:ctx, wander:wander, ptr:ptr, simT:simT, mode:mode }; }
+function swapIn(o){ body=o.body; legs=o.legs; ghosts=o.ghosts; LOOK=o.LOOK; S=o.S; W=o.W; H=o.H; DPR=o.DPR; ctx=o.ctx; wander=o.wander; ptr=o.ptr; simT=o.simT; mode=o.mode; }
+
+function makePreview(canvas, styleIdx){
+  var pv = { canvas: canvas, idx: styleIdx, st: null, phase: styleIdx * 0.9, dir: styleIdx % 2 ? 1 : -1 };
+  pv.rebuild = function(){
+    var cw = canvas.clientWidth || canvas.width || 160, ch = canvas.clientHeight || canvas.height || 120;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(cw*dpr); canvas.height = Math.round(ch*dpr);
+    var main = snap(), keepStile = P.stile;
+    ctx = canvas.getContext('2d'); W = cw; H = ch; DPR = dpr;
+    S = Math.min(cw, ch) * 0.40 / 175;
+    body = { x: cw/2, y: ch/2, vx: 0, vy: 0, h: -0.5, bob: 0 };
+    legs = []; ghosts = []; simT = 0; mode = 'anteprima';
+    wander = { x: cw/2, y: ch/2, wait: 0, set: true };
+    ptr = { x: cw/2, y: ch/2, last: 1e15, inside: true, events: 0 };   // "segue" sempre il suo bersaglio
+    P.stile = styleIdx; applyLook(); P.stile = keepStile;
+    buildSpider(true);
+    for (var i = 0; i < 90; i++){ pv.target(1/60); update(1/60); }
+    render();
+    pv.st = snap(); swapIn(main);
+  };
+  // il bersaglio gira piano su un'ellisse: il ragnetto cammina in tondo nella sua casella
+  pv.target = function(dt){
+    pv.phase += dt * 0.8 * pv.dir;
+    ptr.x = W/2 + Math.cos(pv.phase) * W*0.13;
+    ptr.y = H/2 + Math.sin(pv.phase) * H*0.07;
+  };
+  pv.step = function(dt){
+    if (!pv.st) return;
+    var main = snap(); swapIn(pv.st);
+    var n = Math.max(1, Math.ceil(dt/(1/120)));
+    for (var i = 0; i < n; i++){ pv.target(dt/n); update(dt/n); }
+    render();
+    pv.st = snap(); swapIn(main);
+  };
+  pv.rebuild();
+  previews.push(pv);
+  return pv;
+}
+function stepPreviews(dt){
+  for (var i = 0; i < previews.length; i++){
+    var c = previews[i].canvas;
+    if (c.offsetParent !== null) previews[i].step(dt);    // solo quelle visibili
+  }
+}
+function rebuildPreviews(){ for (var i = 0; i < previews.length; i++) previews[i].rebuild(); }
+
+// Galleria sul desktop per Lively: il pannello di Lively non mostra immagini, quindi
+// con la checkbox le anteprime compaiono sul wallpaper mentre scegli dal menu Stile.
+var gallery = null;
+function showGallery(on){
+  if (on && !gallery){
+    gallery = document.createElement('div');
+    gallery.id = 'gallery';
+    gallery.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px;background:rgba(3,3,12,.82);border:1px solid #23265a;border-radius:6px;z-index:8;pointer-events:none;font:12px/1.3 ui-monospace,Consolas,monospace;color:#c9ccff';
+    for (var i = 1; i < STILI.length; i++){
+      var card = document.createElement('div');
+      card.style.cssText = 'display:flex;flex-direction:column;gap:6px';
+      var cv = document.createElement('canvas');
+      cv.style.cssText = 'position:static;width:220px;height:160px;background:#000;border:1px solid ' + (i === (P.stile|0) ? '#96dcc4' : '#1a1c44') + ';border-radius:4px';
+      var lab = document.createElement('div');
+      lab.textContent = STILI[i].n;
+      card.appendChild(cv); card.appendChild(lab); gallery.appendChild(card);
+    }
+    document.body.appendChild(gallery);
+    Array.prototype.forEach.call(gallery.querySelectorAll('canvas'), function(cv, j){ cv.dataset.gal = '1'; makePreview(cv, j+1); });
+  } else if (!on && gallery){
+    previews = previews.filter(function(p){ return !p.canvas.dataset.gal; });
+    gallery.remove(); gallery = null;
+  }
+}
+function markGallery(){
+  if (!gallery) return;
+  Array.prototype.forEach.call(gallery.querySelectorAll('canvas'), function(cv, j){ cv.style.borderColor = (j+1) === (P.stile|0) ? '#96dcc4' : '#1a1c44'; });
+}
+
+// ---------------------------------------------------------------- Lively
+var REBUILD = { zampe:1, taglia:1, asimmetria:1, seme:1 };
+var RELOOK = { stile:1, formaZampe:1, formaCorpo:1, piedi:1, palette:1, segmenti:1, spessore:1, bagliore:1, colZampe:1, colGiunture:1, colAnelli:1, colCorpo:1, colTesta:1 };
+var REBG = { colSfondo:1, griglia:1 };
+// Lively manda '#RRGGBB'; per sicurezza un '#AARRGGBB' diventa '#RRGGBB'
+function normColor(v, fb){
+  var h = String(v||'').trim().replace('#','');
+  if (h.length === 8) h = h.slice(2);
+  if (h.length === 3) h = h.replace(/(.)/g,'$1$1');
+  return /^[0-9a-fA-F]{6}$/.test(h) ? '#' + h : fb;
+}
+window.livelyPropertyListener = function(name, val){
+  propsSeen++;
+  if (name === 'rigenera'){ P.seme = (P.seme*31 + 17 + Math.floor(Math.random()*1000)) % 100000; buildSpider(true); rebuildPreviews(); return; }
+  if (!(name in P)) return;
+  if (typeof P[name] === 'number') val = Number(val);
+  if (typeof P[name] === 'boolean') val = !!val;
+  if (/^col/.test(name)) val = normColor(val, P[name]);
+  P[name] = val;
+  if (name === 'taglia' || name === 'qualita') { resize(); return; }
+  if (RELOOK[name] && applyLook()) buildSpider(true);
+  if (REBUILD[name]){ buildSpider(true); rebuildPreviews(); }
+  if (REBG[name]) drawBackground();
+  if (name === 'galleria') showGallery(!!val);
+  if (name === 'stile') markGallery();
+};
+window.livelyWallpaperPlaybackChanged = function(d){
+  var s = typeof d === 'string' ? JSON.parse(d) : d;
+  if (s && s.IsPaused) stop(); else start();
+};
+document.addEventListener('visibilitychange', function(){ if (document.hidden) stop(); else start(); });
+
+// gancio per la verifica: fisica a passo fisso, senza tempo reale
+window.__spider = {
+  P: P, STILI: STILI, look: function(){ return LOOK; },
+  makePreview: makePreview, rebuildPreviews: rebuildPreviews,
+  step: function(dt, n){ for (var i = 0; i < (n||1); i++){ var st = Math.max(1, Math.ceil(dt/(1/120))); for (var k = 0; k < st; k++) update(dt/st); } render(); },
+  pointer: function(x, y){ ptr.x = x; ptr.y = y; ptr.inside = true; ptr.last = now(); ptr.events++; },
+  release: function(){ ptr.last = -1e9; },
+  stop: stop, start: start,
+  state: function(){ return { x: body.x, y: body.y, h: body.h, mode: mode, stepping: legs.filter(function(l){return l.step;}).length }; }
+};
+
+window.addEventListener('resize', resize);
+applyLook();
+resize();
+start();
+})();
+</script>
+</body>
+</html>

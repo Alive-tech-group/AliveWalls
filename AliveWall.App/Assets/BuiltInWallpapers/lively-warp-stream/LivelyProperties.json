@@ -1,0 +1,26 @@
+{
+  "labelScena": { "type": "label", "value": "Hyperspace" },
+  "velocita": { "type": "slider", "value": 100, "min": 0, "max": 100, "step": 1, "text": "Warp speed", "help": "How fast you travel through the star field. Low values feel like drifting, high values like a jump." },
+  "scia": { "type": "slider", "value": 45, "min": 0, "max": 100, "step": 1, "text": "Streak length", "help": "Length of the star streaks and of the cursor trails." },
+  "densita": { "type": "slider", "value": 60, "min": 0, "max": 100, "step": 1, "text": "Star density" },
+  "nebula": { "type": "slider", "value": 50, "min": 0, "max": 100, "step": 1, "text": "Nebula glow", "help": "Brightness of the tunnel of gas flowing behind the stars." },
+  "palette": { "type": "dropdown", "value": 0, "items": ["Deep Blue", "Violet Drift", "Ember", "Aurora", "Mono"], "text": "Palette" },
+  "centroX": { "type": "slider", "value": 0, "min": -40, "max": 40, "step": 1, "text": "Vanishing point (horizontal)", "help": "Moves the point the stars come from. Push it right to keep the left side calmer." },
+  "centroY": { "type": "slider", "value": 0, "min": -40, "max": 40, "step": 1, "text": "Vanishing point (vertical)" },
+  "deriva": { "type": "checkbox", "value": true, "text": "Slow drift and roll", "help": "The vanishing point wanders and the field rolls very slowly, so the motion never looks like a loop." },
+
+  "labelMano": { "type": "label", "value": "Hand in the stream" },
+  "interazione": { "type": "checkbox", "value": true, "text": "React to the cursor", "help": "Needs Lively > Settings > Wallpaper > Wallpaper input set to Mouse." },
+  "forza": { "type": "slider", "value": 60, "min": 0, "max": 100, "step": 1, "text": "Strength", "help": "How hard the cursor parts the stars and drags them along." },
+  "raggio": { "type": "slider", "value": 50, "min": 0, "max": 100, "step": 1, "text": "Reach", "help": "Size of the area around the cursor that disturbs the stream." },
+  "particelle": { "type": "slider", "value": 60, "min": 0, "max": 100, "step": 1, "text": "Trail particles", "help": "How many glowing particles the cursor sheds as it moves." },
+  "durataScia": { "type": "slider", "value": 50, "min": 0, "max": 100, "step": 1, "text": "Trail life", "help": "How long the trails and the tint on disturbed stars last." },
+  "ritorno": { "type": "slider", "value": 50, "min": 0, "max": 100, "step": 1, "text": "Settle time", "help": "How long disturbed stars take to spring back into the stream." },
+  "coloreModo": { "type": "dropdown", "value": 0, "items": ["Palette accent", "Prismatic", "Custom colour"], "text": "Trail colour" },
+  "coloreScia": { "type": "color", "value": "#6fe3ff", "text": "Custom trail colour", "help": "Used only when Trail colour is set to Custom colour." },
+
+  "labelAltro": { "type": "label", "value": "Desktop" },
+  "zonaIcone": { "type": "slider", "value": 70, "min": 0, "max": 100, "step": 1, "text": "Darken icon area", "help": "Keeps the top-left corner dark so desktop icons stay readable." },
+  "qualita": { "type": "dropdown", "value": 0, "items": ["Auto", "Low", "Medium", "High"], "text": "Quality", "help": "Auto lowers resolution and density by itself if the frame rate drops below 40 fps." },
+  "diagnostica": { "type": "checkbox", "value": false, "text": "Show diagnostics", "help": "Shows fps, quality level and whether mouse events are reaching the wallpaper." }
+}

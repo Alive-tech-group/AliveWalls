@@ -1,0 +1,22 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Rubik\u0027s Cube",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A Rubik\u0027s cube floating in front of a studio wall: sweep or drag across a face and that layer turns.",
+    "Author":  "Dre",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "cube",
+                 "puzzle",
+                 "3d",
+                 "interactive"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-rubik-s-cube"
+}

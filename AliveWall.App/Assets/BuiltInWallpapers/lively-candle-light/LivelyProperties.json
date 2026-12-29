@@ -1,0 +1,163 @@
+{
+  "labelEffect": {
+    "type": "label",
+    "value": "Effect"
+  },
+  "effect": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Realistic",
+      "Paper Cut",
+      "ASCII",
+      "Halftone",
+      "Dither",
+      "Cycle through all"
+    ],
+    "text": "Effect",
+    "help": "How the candle is drawn. Cycle through all switches to the next effect every few minutes with a crossfade."
+  },
+  "cycleMinutes": {
+    "type": "slider",
+    "value": 3,
+    "min": 1,
+    "max": 30,
+    "step": 1,
+    "text": "Minutes per effect",
+    "help": "Only with Cycle through all."
+  },
+  "grain": {
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 250,
+    "step": 1,
+    "text": "Effect grain size",
+    "help": "Size of the ASCII characters, halftone dots, dither pixels and paper tears."
+  },
+  "labelFlame": {
+    "type": "label",
+    "value": "Flame"
+  },
+  "flameSize": {
+    "type": "slider",
+    "value": 100,
+    "min": 60,
+    "max": 150,
+    "step": 1,
+    "text": "Flame height"
+  },
+  "flicker": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Flicker",
+    "help": "How nervous the flame is: brightness and height changes."
+  },
+  "sway": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Drafts",
+    "help": "Slow idle sway and the occasional gust, even when nobody touches the mouse."
+  },
+  "glow": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glow",
+    "help": "The halo of light around the flame."
+  },
+  "brightness": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Brightness"
+  },
+  "color": {
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Color",
+    "help": "0 = black and white, like a photo. 100 = warm natural candlelight."
+  },
+  "labelCandle": {
+    "type": "label",
+    "value": "Candle"
+  },
+  "size": {
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 160,
+    "step": 1,
+    "text": "Size"
+  },
+  "posX": {
+    "type": "slider",
+    "value": 0,
+    "min": -100,
+    "max": 100,
+    "step": 1,
+    "text": "Horizontal position"
+  },
+  "posY": {
+    "type": "slider",
+    "value": 0,
+    "min": -100,
+    "max": 100,
+    "step": 1,
+    "text": "Vertical position"
+  },
+  "labelMouse": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "mouseWind": {
+    "type": "checkbox",
+    "value": true,
+    "text": "The flame reacts to the cursor",
+    "help": "Requires Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "windStrength": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor wind",
+    "help": "How much the flame leans away from the cursor and follows its movement."
+  },
+  "labelAdvanced": {
+    "type": "label",
+    "value": "Advanced"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Auto",
+      "Full",
+      "Balanced",
+      "Light"
+    ],
+    "text": "Render quality",
+    "help": "Auto lowers the resolution only if the frame rate drops below 40 fps."
+  },
+  "showDiag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows WebGL, fps, mouse and error status on the wallpaper."
+  }
+}

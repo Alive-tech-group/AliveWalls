@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glass Prism</title>
+<script>
+/* Error bar: registered before anything else so a fatal error stays visible. */
+(function () {
+  var errs = [];
+  window.__errs = errs;
+  function show(m) {
+    errs.push(m);
+    var b = document.getElementById('errbar');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'errbar';
+      b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#a0121a;color:#fff;font:12px/1.4 Consolas,monospace;padding:4px 10px;z-index:99;pointer-events:none';
+      (document.body || document.documentElement).appendChild(b);
+    }
+    b.textContent = 'error: ' + m;
+  }
+  window.__showErr = show;
+  window.addEventListener('error', function (e) { show((e.message || 'error') + (e.lineno ? ' @' + e.lineno : '')); });
+  window.addEventListener('unhandledrejection', function (e) { show('promise: ' + e.reason); });
+})();
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #06070b; }
+  canvas.layer { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #bg { z-index: 0; } #gn { z-index: 1; } #c { z-index: 2; }
+  #lt, #gw { z-index: 3; mix-blend-mode: plus-lighter; pointer-events: none; }
+  #gw { z-index: 4; }
+  #diag { position: fixed; right: 14px; top: 14px; z-index: 50; display: none; pointer-events: none;
+          background: rgba(0,0,0,.62); color: #cfe3ff; font: 12px/1.5 Consolas, monospace;
+          padding: 8px 12px; border-radius: 6px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="bg" class="layer"></canvas><canvas id="gn" class="layer"></canvas><canvas id="c" class="layer"></canvas><canvas id="lt" class="layer"></canvas><canvas id="gw" class="layer"></canvas>
+<div id="diag"></div>
+<script>
+(function () {
+'use strict';
+
+/* ------------------------------------------------------------------ */
+/* Parameters (keys = LivelyProperties.json keys)                      */
+/* ------------------------------------------------------------------ */
+var P = {
+  modoRotazione: 0,      // 0 follow cursor position, 1 trackball, 2 drag
+  sensibilita: 100,
+  molla: 50,
+  attesaRiposo: 6,
+  derivaRiposo: 30,
+  forma: 0,              // 0 tetrahedron, 1 square pyramid, 2 triangular prism
+  luceX: 0,
+  luceY: 72,
+  luceZ: 0,
+  mira: 0,
+  larghezzaRaggio: 8,
+  luminosita: 60,
+  foschia: 35,
+  mostraSorgente: true,
+  vetro: 0,              // 0 crown, 1 flint, 2 water, 3 diamond
+  dispersione: 250,
+  riflessiInterni: true,
+  dimensionePrisma: 42,
+  prismaX: 46,
+  prismaY: 50,
+  prospettiva: 45,
+  tintaVetro: '#a8c8ff',
+  opacitaVetro: 50,
+  palette: 0,
+  colore1: '#ff2a2a', colore2: '#ffb000', colore3: '#39ff6a', colore4: '#2a7bff', colore5: '#b43cff',
+  sfondo: '#06070b',
+  sfondoModo: 1,         // 0 solid, 1 animated gradient
+  sfondoColore1: '#0a1230', sfondoColore2: '#2a4f8a', sfondoColore3: '#a9c4e6', sfondoColore4: '#3a2358',
+  sfondoVelocita: 30,
+  sfondoLuminosita: 60,
+  granaSfondo: true,
+  granaVetro: true,
+  granaForza: 70,
+  granaQuantita: 30,
+  granaColore1: '#1a2a5c', granaColore2: '#4d7fbf', granaColore3: '#dce8f6', granaColore4: '#6a4a7c',
+  bagliore: 45,
+  zonaIcone: 40,
+  qualita: 0,            // 0 auto, 1 high, 2 medium, 3 low
+  diagnostica: false
+};
+
+var GLASS = [
+  { A: 1.5046, B: 0.00420 },   // crown BK7
+  { A: 1.7426, B: 0.01460 },   // dense flint SF11
+  { A: 1.3240, B: 0.00310 },   // water
+  { A: 2.3790, B: 0.01310 }    // diamond
+];
+
+var PALETTES = [
+  null, null,
+  ['#ff3d6e', '#ff8a3d', '#ffd23d', '#ff5fb0', '#9b3dff'],
+  ['#e8fbff', '#8fe9ff', '#3dc2ff', '#3d7bff', '#6a3dff'],
+  ['#3dffb0', '#3dffe0', '#3db8ff', '#7a5cff', '#d43dff'],
+  ['#ff2dd2', '#ff2d6a', '#2dfff0', '#62ff2d', '#7a2dff']
+];
+
+var LEVELS = [
+  { bands: 32, inner: 6, outer: 14, scale: 1.00, bloom: true,  em: 18, vm: 6, ls: 0.75 },
+  { bands: 24, inner: 4, outer: 10, scale: 1.00, bloom: true,  em: 12, vm: 4, ls: 0.66 },
+  { bands: 18, inner: 0, outer: 8,  scale: 0.80, bloom: true,  em: 8,  vm: 4, ls: 0.55 },
+  { bands: 12, inner: 0, outer: 6,  scale: 0.66, bloom: false, em: 6,  vm: 3, ls: 0.5 }
+];
+
+/* ------------------------------------------------------------------ */
+/* Canvases                                                            */
+/* ------------------------------------------------------------------ */
+var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+var bgC = document.getElementById('bg'), bgX = bgC.getContext('2d');           // low-res background, upscaled by CSS
+var gnC = document.getElementById('gn'), gnX = gnC.getContext('2d');           // static grain + icon shade
+var gnDirty = true;
+var ltC = document.getElementById('lt'), LX = ltC.getContext('2d');           // additive light layer (CSS plus-lighter)
+var LS = 1;
+var lC = document.createElement('canvas'), lX = lC.getContext('2d');
+var sC = document.createElement('canvas'), sX = sC.getContext('2d');
+var bC = document.getElementById('gw'), bX = bC.getContext('2d');          // blurred glow layer
+(function () {   // additive CSS blend, with a fallback for old engines
+  var ok = window.CSS && CSS.supports && CSS.supports('mix-blend-mode', 'plus-lighter');
+  if (!ok) { ltC.style.mixBlendMode = 'screen'; bC.style.mixBlendMode = 'screen'; }
+})();
+var gC = document.createElement('canvas'), gX = gC.getContext('2d');
+var pC = document.createElement('canvas'), pX = pC.getContext('2d');        // grain-gradient glass layer
+var aC = document.createElement('canvas'), aX = aC.getContext('2d');        // low-res animated background
+var nC = document.createElement('canvas'), nX = nC.getContext('2d');        // grain noise tile
+var nL = document.createElement('canvas'), nD = document.createElement('canvas');   // light / dark specks
+var noiseP = { bg: null, glass: null }, frameNo = 0;
+
+var W = 2, H = 2, S = 1, level = 0, levelLocked = false, bgDirty = true, geoDirty = true;
+var diagEl = document.getElementById('diag');
+
+function resize() {
+  S = LEVELS[level].scale;
+  W = Math.max(2, Math.round(innerWidth * S));
+  H = Math.max(2, Math.round(innerHeight * S));
+  cv.width = gnC.width = W;
+  cv.height = gnC.height = H;
+  bgC.width = Math.max(2, Math.round(W / 6)); bgC.height = Math.max(2, Math.round(H / 6));
+  gnDirty = true;
+  LS = LEVELS[level].ls;
+  ltC.width = Math.max(2, Math.round(W * LS)); ltC.height = Math.max(2, Math.round(H * LS));
+  glassBox = null;
+  pC.width = W; pC.height = H;
+  aC.width = Math.max(2, Math.round(W / 6)); aC.height = Math.max(2, Math.round(H / 6));
+  noiseP.bgL = gnX.createPattern(nL, 'repeat'); noiseP.bgD = gnX.createPattern(nD, 'repeat');
+  noiseP.glL = pX.createPattern(nL, 'repeat'); noiseP.glD = pX.createPattern(nD, 'repeat');
+  buildOffsets();
+  sC.width = Math.max(2, Math.round(W / 8));
+  sC.height = Math.max(2, Math.round(H / 8));
+  bC.width = sC.width; bC.height = sC.height;
+  HALF = [];
+  var hw = ltC.width, hh = ltC.height;
+  while (hw / 2 > sC.width * 1.4) {
+    hw = Math.max(2, Math.round(hw / 2)); hh = Math.max(2, Math.round(hh / 2));
+    var hcv = document.createElement('canvas'); hcv.width = hw; hcv.height = hh;
+    HALF.push({ c: hcv, x: hcv.getContext('2d') });
+  }
+  bgDirty = true; geoDirty = true;
+}
+
+function buildNoise() {
+  nC.width = nC.height = 256;
+  var id = nX.createImageData(256, 256), d = id.data, seed = 987654321;
+  for (var i = 0; i < d.length; i += 4) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff; var a = (seed >> 7) & 255;
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff; var b = (seed >> 7) & 255;
+    var v = Math.max(0, Math.min(255, Math.round(128 + (a + b - 255) * 0.75)));   // triangular distribution
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  nX.putImageData(id, 0, 0);
+  // split the noise into a white-speck and a black-speck tile
+  nL.width = nL.height = nD.width = nD.height = 256;
+  var lx = nL.getContext('2d'), dx = nD.getContext('2d');
+  var li = lx.createImageData(256, 256), di = dx.createImageData(256, 256);
+  for (var j = 0; j < d.length; j += 4) {
+    var dv = (d[j] - 128) / 127;
+    li.data[j] = li.data[j + 1] = li.data[j + 2] = 255; li.data[j + 3] = dv > 0 ? Math.round(dv * 255) : 0;
+    di.data[j + 3] = dv < 0 ? Math.round(-dv * 255) : 0;
+  }
+  lx.putImageData(li, 0, 0); dx.putImageData(di, 0, 0);
+}
+var OFFS = [];
+function buildOffsets() {
+  var L = LEVELS[level], i, a;
+  OFFS = [[0, 0, 1]];
+  for (i = 0; i < L.inner; i++) { a = i / L.inner * 2 * Math.PI + 0.3; OFFS.push([0.5 * Math.cos(a), 0.5 * Math.sin(a), 1]); }
+  for (i = 0; i < L.outer; i++) { a = i / L.outer * 2 * Math.PI; OFFS.push([Math.cos(a), Math.sin(a), 0]); }
+}
+function buildGlowSprite() {
+  gC.width = gC.height = 128;
+  var g = gX.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,255,255,0.45)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  gX.fillStyle = g; gX.fillRect(0, 0, 128, 128);
+}
+
+/* ------------------------------------------------------------------ */
+/* Colour                                                              */
+/* ------------------------------------------------------------------ */
+function normHex(v) {
+  if (typeof v !== 'string') return '#000000';
+  var s = v.trim();
+  if (s[0] !== '#') s = '#' + s;
+  if (s.length === 9) {
+    if (/^#ff/i.test(s) && !/ff$/i.test(s)) s = '#' + s.slice(3);
+    else if (/ff$/i.test(s) && !/^#ff/i.test(s)) s = s.slice(0, 7);
+    else s = '#' + s.slice(3);
+  }
+  if (s.length === 4) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+  return /^#[0-9a-f]{6}$/i.test(s) ? s : '#000000';
+}
+function hexRGB(h) { h = normHex(h); return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255]; }
+function g3(x, mu, s1, s2) { var t = (x - mu) / (x < mu ? s1 : s2); return Math.exp(-0.5 * t * t); }
+function wavelengthRGB(l) {
+  var X = 1.056 * g3(l, 599.8, 37.9, 31.0) + 0.362 * g3(l, 442.0, 16.0, 26.7) - 0.065 * g3(l, 501.1, 20.4, 26.2);
+  var Y = 0.821 * g3(l, 568.8, 46.9, 40.5) + 0.286 * g3(l, 530.9, 16.3, 31.1);
+  var Z = 1.217 * g3(l, 437.0, 11.8, 36.0) + 0.681 * g3(l, 459.0, 26.0, 13.8);
+  var r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z, g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z, b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+  return [Math.pow(Math.max(0, r), 0.62), Math.pow(Math.max(0, g), 0.62), Math.pow(Math.max(0, b), 0.62)];
+}
+var bandCol = [], bandLam = [], colSum = [1, 1, 1];
+function buildBands() {
+  var N = LEVELS[level].bands, i, c, sum = [0, 0, 0];
+  bandCol = []; bandLam = [];
+  var pal = PALETTES[P.palette] || null;
+  if (P.palette === 1) pal = [P.colore1, P.colore2, P.colore3, P.colore4, P.colore5];
+  var palRGB = pal ? pal.map(hexRGB) : null;
+  for (i = 0; i < N; i++) {
+    var u = (i + 0.5) / N, lam = 700 - u * 300;
+    bandLam.push(lam);
+    if (!palRGB) c = wavelengthRGB(lam);
+    else {
+      var f = u * (palRGB.length - 1), k = Math.min(palRGB.length - 2, Math.floor(f)), t = f - k;
+      var a = palRGB[k], b = palRGB[k + 1], win = Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * u)), 0.45);
+      c = [(a[0] + (b[0] - a[0]) * t) * win, (a[1] + (b[1] - a[1]) * t) * win, (a[2] + (b[2] - a[2]) * t) * win];
+    }
+    bandCol.push(c); sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2];
+  }
+  if (!palRGB) for (i = 0; i < N; i++) bandCol[i] = [bandCol[i][0] / sum[0], bandCol[i][1] / sum[1], bandCol[i][2] / sum[2]];
+  else { var m = Math.max(sum[0], sum[1], sum[2], 1e-6); for (i = 0; i < N; i++) bandCol[i] = [bandCol[i][0] / m, bandCol[i][1] / m, bandCol[i][2] / m]; }
+  colSum = [0, 0, 0];
+  for (i = 0; i < N; i++) { colSum[0] += bandCol[i][0]; colSum[1] += bandCol[i][1]; colSum[2] += bandCol[i][2]; }
+}
+function refrIndex(lam) {
+  var gl = GLASS[P.vetro] || GLASS[0], um = lam / 1000, ref = 1 / (0.55 * 0.55);
+  return gl.A + gl.B * ref + gl.B * Math.max(0, P.dispersione / 100) * (1 / (um * um) - ref);
+}
+
+/* ------------------------------------------------------------------ */
+/* Solid geometry (local space, y up, z toward the viewer)             */
+/* ------------------------------------------------------------------ */
+var LV = [], FACES = [], EDGES = [];     // local vertices, faces [{v:[idx], n:[x,y,z]}], edges [[a,b,f1,f2]]
+var WV = [], FN = [], FD = [], FC = [];  // world vertices, normals, plane offsets, centres
+
+function buildSolid() {
+  var s = H * P.dimensionePrisma / 100, i;
+  LV = []; var F = [];
+  if (P.forma === 1) {                       // square pyramid, apex up
+    var hb = 0.62 * s;
+    LV.push([0, 0.75 * s, 0]);
+    for (i = 0; i < 4; i++) { var a = i * Math.PI / 2 + Math.PI / 4; LV.push([Math.cos(a) * hb * Math.SQRT2, -0.25 * s, Math.sin(a) * hb * Math.SQRT2]); }
+    F = [[1, 2, 3, 4], [0, 2, 1], [0, 3, 2], [0, 4, 3], [0, 1, 4]];
+  } else if (P.forma === 2) {                // triangular prism, extruded in depth
+    var r = s / 1.5, dz = 0.55 * s;
+    for (var z = -1; z <= 1; z += 2) for (i = 0; i < 3; i++) { var b = Math.PI / 2 + i * 2 * Math.PI / 3; LV.push([Math.cos(b) * r, Math.sin(b) * r, z * dz]); }
+    F = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]];
+  } else {                                   // regular tetrahedron, apex up
+    var L = s / Math.sqrt(2 / 3), rb = L / Math.sqrt(3);
+    LV.push([0, 0.75 * s, 0]);
+    for (i = 0; i < 3; i++) { var c = i * 2 * Math.PI / 3 + Math.PI / 2; LV.push([Math.cos(c) * rb, -0.25 * s, Math.sin(c) * rb]); }
+    F = [[1, 2, 3], [0, 1, 2], [0, 2, 3], [0, 3, 1]];
+  }
+  // centre on the volume centroid (approximate: mean of vertices is fine for these symmetric solids after the offsets above)
+  var m = [0, 0, 0];
+  LV.forEach(function (v) { m[0] += v[0]; m[1] += v[1]; m[2] += v[2]; });
+  m[0] /= LV.length; m[2] /= LV.length; m[1] = P.forma === 2 ? m[1] / LV.length : 0;
+  LV = LV.map(function (v) { return [v[0] - m[0], v[1] - m[1], v[2] - m[2]]; });
+  FACES = F.map(function (idx) {
+    var a = LV[idx[0]], b = LV[idx[1]], c = LV[idx[2]];
+    var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    var n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], l = Math.hypot(n[0], n[1], n[2]) || 1;
+    n = [n[0] / l, n[1] / l, n[2] / l];
+    var cx0 = 0, cy0 = 0, cz0 = 0;
+    idx.forEach(function (k) { cx0 += LV[k][0]; cy0 += LV[k][1]; cz0 += LV[k][2]; });
+    if (n[0] * cx0 + n[1] * cy0 + n[2] * cz0 < 0) n = [-n[0], -n[1], -n[2]];   // outward
+    return { v: idx, n: n };
+  });
+  EDGES = []; var seen = {};
+  FACES.forEach(function (f, fi) {
+    for (var k = 0; k < f.v.length; k++) {
+      var a = f.v[k], b = f.v[(k + 1) % f.v.length], key = Math.min(a, b) + '-' + Math.max(a, b);
+      if (seen[key] === undefined) { seen[key] = EDGES.length; EDGES.push([a, b, fi, -1]); }
+      else EDGES[seen[key]][3] = fi;
+    }
+  });
+  TP = FACES.map(function (f) { return { n: f.n, d: vdot(f.n, LV[f.v[0]]) }; });
+  finishFacets(s);
+  geoDirty = false;
+}
+
+/* vector helpers (local space) */
+function vdot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function vnorm(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function vcross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function solve3(a, b, c) {             // rows a,b,c: find m with a.m = b.m = c.m = 1
+  var det = vdot(a, vcross(b, c));
+  if (Math.abs(det) < 1e-9) return vnorm([a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]]);
+  var bc = vcross(b, c), ca = vcross(c, a), ab = vcross(a, b);
+  return [(bc[0] + ca[0] + ab[0]) / det, (bc[1] + ca[1] + ab[1]) / det, (bc[2] + ca[2] + ab[2]) / det];
+}
+
+var TP = [], TFN = [], TFD = [];
+
+/* per-facet surface coordinates (used by the grain gradient) */
+var GDIR = vnorm([0.35, 1, 0.25]), SMIN = 0, SMAX = 1, ROUNDED = false;
+function finishFacets(size) {
+  ROUNDED = EDGES.length === 0;
+  SMIN = Infinity; SMAX = -Infinity;
+  LV.forEach(function (v) { var q = vdot(v, GDIR); if (q < SMIN) SMIN = q; if (q > SMAX) SMAX = q; });
+  FACES.forEach(function (f) {
+    var n = f.n, e1 = vnorm(vcross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), e2 = vcross(n, e1);
+    f.e1 = e1; f.e2 = e2;
+    f.uv = f.v.map(function (k) { return [vdot(LV[k], e1), vdot(LV[k], e2)]; });
+    f.gu = vdot(e1, GDIR); f.gv = vdot(e2, GDIR); f.g0 = vdot(n, GDIR) * vdot(n, LV[f.v[0]]);
+    var cc = [0, 0, 0]; f.v.forEach(function (k) { cc[0] += LV[k][0]; cc[1] += LV[k][1]; cc[2] += LV[k][2]; });
+    f.sc = (vdot(cc, GDIR) / f.v.length - SMIN) / Math.max(1e-6, SMAX - SMIN);
+    if (f.kind === undefined) f.kind = 0;
+  });
+}
+
+/* rotation state: two damped springs (yaw about y, pitch about x) */
+var BASE_YAW = 0.78, BASE_PITCH = 0.30;
+var yaw = BASE_YAW, pitch = BASE_PITCH, wy = 0, wp = 0, tYaw = BASE_YAW, tPitch = BASE_PITCH;
+var M = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+function updateWorld() {
+  if (geoDirty) buildSolid();
+  var cy_ = Math.cos(yaw), sy_ = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // M = Rx(pitch) * Ry(yaw)
+  M = [cy_, 0, sy_,
+       sp * sy_, cp, -sp * cy_,
+       -cp * sy_, sp, cp * cy_];
+  WV = LV.map(function (v) { return [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]]; });
+  TFN = []; TFD = [];
+  for (var t2 = 0; t2 < TP.length; t2++) { var tn = TP[t2].n; TFN.push([M[0] * tn[0] + M[1] * tn[1] + M[2] * tn[2], M[3] * tn[0] + M[4] * tn[1] + M[5] * tn[2], M[6] * tn[0] + M[7] * tn[1] + M[8] * tn[2]]); TFD.push(TP[t2].d); }
+  FN = []; FD = []; FC = [];
+  for (var i = 0; i < FACES.length; i++) {
+    var n = FACES[i].n, w = [M[0] * n[0] + M[1] * n[1] + M[2] * n[2], M[3] * n[0] + M[4] * n[1] + M[5] * n[2], M[6] * n[0] + M[7] * n[1] + M[8] * n[2]];
+    var p0 = WV[FACES[i].v[0]];
+    FN.push(w); FD.push(w[0] * p0[0] + w[1] * p0[1] + w[2] * p0[2]);
+    var c = [0, 0, 0]; FACES[i].v.forEach(function (k) { c[0] += WV[k][0]; c[1] += WV[k][1]; c[2] += WV[k][2]; });
+    var nv = FACES[i].v.length; FC.push([c[0] / nv, c[1] / nv, c[2] / nv]);
+  }
+}
+
+/* camera: looks down -z, world (0,0,0) = solid centre at (pcx, pcy) on screen */
+var pcx = 0, pcy = 0, CAMD = 1000, ZNEAR = 900;
+function setupCamera() {
+  pcx = W * P.prismaX / 100; pcy = H * P.prismaY / 100;
+  CAMD = H * (1.2 + 4.8 * (1 - P.prospettiva / 100));
+  ZNEAR = CAMD * 0.9;
+}
+var PX = 0, PY = 0;
+function proj(x, y, z) { var k = CAMD / (CAMD - z); PX = pcx + x * k; PY = pcy - y * k; }
+
+/* ------------------------------------------------------------------ */
+/* 3D spectral ray tracing through a convex solid                      */
+/* ------------------------------------------------------------------ */
+var hitT = 0, hitF = -1;
+function hitConvex(ox, oy, oz, dx, dy, dz, inside) {
+  var i, nf = TFN.length;
+  hitF = -1;
+  if (inside) {
+    hitT = Infinity;
+    for (i = 0; i < nf; i++) {
+      var n = TFN[i], nd = n[0] * dx + n[1] * dy + n[2] * dz;
+      if (nd > 1e-9) { var t = (TFD[i] - (n[0] * ox + n[1] * oy + n[2] * oz)) / nd; if (t > 1e-4 && t < hitT) { hitT = t; hitF = i; } }
+    }
+    return hitF >= 0;
+  }
+  var tE = -Infinity, tX = Infinity, fe = -1;
+  for (i = 0; i < nf; i++) {
+    var m = TFN[i], md = m[0] * dx + m[1] * dy + m[2] * dz, dist = TFD[i] - (m[0] * ox + m[1] * oy + m[2] * oz);
+    if (Math.abs(md) < 1e-12) { if (dist < 0) return false; continue; }
+    var t2 = dist / md;
+    if (md < 0) { if (t2 > tE) { tE = t2; fe = i; } } else if (t2 < tX) tX = t2;
+  }
+  if (fe < 0 || tE > tX || tE < 1e-4) return false;
+  hitT = tE; hitF = fe; return true;
+}
+function isInside(x, y, z) {
+  for (var i = 0; i < TFN.length; i++) if (TFN[i][0] * x + TFN[i][1] * y + TFN[i][2] * z > TFD[i]) return false;
+  return true;
+}
+
+var FAR = 7000, MIN_I = 0.015, MAX_DEPTH = 6;
+function code(c) { return String.fromCharCode(65 + c); }
+function trace(ox, oy, oz, dx, dy, dz, I, inside, n2, depth, sig, pts, Is, out) {
+  if (!hitConvex(ox, oy, oz, dx, dy, dz, inside)) {
+    pts.push(ox + dx * FAR, oy + dy * FAR, oz + dz * FAR); Is.push(I);
+    out.push({ sig: sig, pts: pts, I: Is }); return;
+  }
+  var t = hitT, f = hitF, hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
+  pts.push(hx, hy, hz); Is.push(I);
+  var nx = TFN[f][0], ny = TFN[f][1], nz = TFN[f][2];
+  if (inside) { nx = -nx; ny = -ny; nz = -nz; }
+  var cosi = -(dx * nx + dy * ny + dz * nz);
+  if (cosi < 0) { cosi = -cosi; nx = -nx; ny = -ny; nz = -nz; }
+  var n1 = inside ? n2 : 1, nt = inside ? 1 : n2, eta = n1 / nt;
+  var k = 1 - eta * eta * (1 - cosi * cosi), Rf = 1, tx = 0, ty = 0, tz = 0;
+  if (k >= 0) {
+    var cost = Math.sqrt(k), q = eta * cosi - cost;
+    tx = eta * dx + q * nx; ty = eta * dy + q * ny; tz = eta * dz + q * nz;
+    var rs = (n1 * cosi - nt * cost) / (n1 * cosi + nt * cost), rp = (nt * cosi - n1 * cost) / (nt * cosi + n1 * cost);
+    Rf = 0.5 * (rs * rs + rp * rp);
+  }
+  var rx = dx + 2 * cosi * nx, ry = dy + 2 * cosi * ny, rz = dz + 2 * cosi * nz;
+  var It = I * (1 - Rf), Ir = I * Rf;
+  var allowR = depth < MAX_DEPTH && Ir > MIN_I && (P.riflessiInterni || !inside || depth === 0);
+  var tir = k < 0;
+  if (!tir && It > MIN_I * 0.5) {
+    var p2 = allowR ? pts.slice() : pts, i2 = allowR ? Is.slice() : Is;
+    if (inside) { p2.push(hx + tx * FAR, hy + ty * FAR, hz + tz * FAR); i2.push(It); out.push({ sig: sig + code(f * 2), pts: p2, I: i2 }); }
+    else trace(hx, hy, hz, tx, ty, tz, It, true, n2, depth + 1, sig + code(f * 2), p2, i2, out);
+  }
+  if (allowR || (tir && depth < MAX_DEPTH)) {
+    if (inside) trace(hx, hy, hz, rx, ry, rz, Ir, true, n2, depth + 1, sig + code(f * 2 + 1), pts, Is, out);
+    else { pts.push(hx + rx * FAR, hy + ry * FAR, hz + rz * FAR); Is.push(Ir); out.push({ sig: sig + code(f * 2 + 1), pts: pts, I: Is }); }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Pointer & rotation                                                  */
+/* ------------------------------------------------------------------ */
+var ptr = { x: -1, y: -1, down: false, lx: null, ly: null };
+var simT = 0, lastMoveT = -1e9, idleBlend = 0, moveCount = 0;
+
+function onMove(x, y) {
+  x *= S; y *= S;
+  moveCount++; lastMoveT = simT;
+  var sens = P.sensibilita / 100, mode = P.modoRotazione;
+  if (mode === 0) {
+    tYaw = BASE_YAW + ((x / W) - 0.5) * 1.7 * Math.PI * sens;
+    tPitch = BASE_PITCH + ((y / H) - 0.5) * 1.3 * Math.PI * sens;
+  } else if ((mode === 1 || (mode === 2 && ptr.down)) && ptr.lx !== null) {
+    var k = mode === 1 ? 1.4 : 2.2;
+    tYaw += (x - ptr.lx) / W * k * Math.PI * sens;
+    tPitch += (y - ptr.ly) / H * k * Math.PI * sens;
+  }
+  ptr.lx = x; ptr.ly = y; ptr.x = x; ptr.y = y;
+}
+function mm(e) { onMove(e.clientX, e.clientY); }
+document.addEventListener('mousemove', mm, { passive: true });
+document.addEventListener('pointermove', mm, { passive: true });
+document.addEventListener('pointerdown', function (e) { ptr.down = true; ptr.lx = e.clientX * S; ptr.ly = e.clientY * S; }, { passive: true });
+document.addEventListener('pointerup', function () { ptr.down = false; }, { passive: true });
+document.addEventListener('mouseleave', function () { ptr.lx = null; }, { passive: true });
+
+function update(dt) {
+  simT += dt;
+  var idle = (simT - lastMoveT) > P.attesaRiposo;
+  idleBlend += ((idle ? 1 : 0) - idleBlend) * (1 - Math.exp(-dt / (idle ? 2.2 : 0.35)));
+  var amp = P.derivaRiposo / 100 * idleBlend, t = simT;
+  var gy = tYaw + amp * (0.85 * Math.sin(t * 0.097 + 0.4) + 0.45 * Math.sin(t * 0.0413 + 2.1) + 0.18 * Math.sin(t * 0.271 + 1.3));
+  var gp = tPitch + amp * (0.30 * Math.sin(t * 0.0731 + 1.7) + 0.16 * Math.sin(t * 0.193 + 0.2));
+  var w0 = 3.2 + 8.5 * (P.molla / 100), z = 0.52, n = Math.max(1, Math.round(dt * 120)), h = dt / n;
+  for (var i = 0; i < n; i++) {
+    wy += (w0 * w0 * (gy - yaw) - 2 * z * w0 * wy) * h; yaw += wy * h;
+    wp += (w0 * w0 * (gp - pitch) - 2 * z * w0 * wp) * h; pitch += wp * h;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rendering                                                           */
+/* ------------------------------------------------------------------ */
+function drawBackground() {
+  var bg = hexRGB(P.sfondo);
+  bgX.setTransform(bgC.width / W, 0, 0, bgC.height / H, 0, 0);
+  bgX.fillStyle = normHex(P.sfondo); bgX.fillRect(0, 0, W, H);
+  var r = Math.hypot(W, H) * 0.62, px = W * P.prismaX / 100, py = H * P.prismaY / 100;
+  var vg = bgX.createRadialGradient(W * 0.5, H * 0.52, r * 0.2, W * 0.5, H * 0.52, r);
+  var d = 'rgba(' + Math.round(bg[0] * 115) + ',' + Math.round(bg[1] * 115) + ',' + Math.round(bg[2] * 115);
+  vg.addColorStop(0, d + ',0)'); vg.addColorStop(1, d + ',0.85)');
+  bgX.fillStyle = vg; bgX.fillRect(0, 0, W, H);
+  var lift = bgX.createRadialGradient(px, py, 0, px, py, H * 0.7);
+  var lc = 'rgba(' + Math.round(Math.min(255, bg[0] * 408 + 6)) + ',' + Math.round(Math.min(255, bg[1] * 408 + 7)) + ',' + Math.round(Math.min(255, bg[2] * 408 + 10));
+  lift.addColorStop(0, lc + ',0.55)'); lift.addColorStop(1, lc + ',0)');
+  bgX.fillStyle = lift; bgX.fillRect(0, 0, W, H);
+  bgX.setTransform(1, 0, 0, 1, 0, 0);
+  bgDirty = false;
+}
+/* the static layer: film grain (also kills gradient banding) and the dark icon corner. Drawn once. */
+function drawGrainLayer() {
+  gnX.setTransform(1, 0, 0, 1, 0, 0); gnX.globalAlpha = 1; gnX.globalCompositeOperation = 'source-over';
+  gnX.clearRect(0, 0, W, H);
+  bgGrain(P.sfondoModo === 1 ? 0.06 : 0.10);
+  drawIconShade(gnX);
+  gnDirty = false;
+}
+function bgGrain(base) {
+  // film grain over the background (also kills gradient banding)
+  var a = P.granaSfondo ? base * 0.6 + 0.40 * P.granaQuantita / 100 : 0.05;
+  gnX.save();
+  gnX.globalCompositeOperation = 'source-over';
+  gnX.globalAlpha = a * 0.38; gnX.fillStyle = noiseP.bgL; gnX.fillRect(0, 0, W, H);
+  gnX.globalAlpha = a * 0.9;  gnX.fillStyle = noiseP.bgD; gnX.fillRect(0, 0, W, H);
+  gnX.restore();
+}
+function drawAnimBackground(t) {
+  var aw = bgC.width, ah = bgC.height, c = [P.sfondoColore2, P.sfondoColore3, P.sfondoColore4, P.sfondoColore2, P.sfondoColore3];
+  var sp = t * (0.6 + P.sfondoVelocita / 100 * 6.5);
+  bgX.setTransform(1, 0, 0, 1, 0, 0);
+  bgX.globalCompositeOperation = 'source-over'; bgX.globalAlpha = 1;
+  bgX.fillStyle = normHex(P.sfondoColore1); bgX.fillRect(0, 0, aw, ah);
+  var W5 = [0.031, 0.023, 0.041, 0.017, 0.029], PH = [0.3, 2.1, 4.0, 5.2, 1.1];
+  for (var j = 0; j < 5; j++) {
+    var x = aw * (0.5 + 0.48 * Math.sin(sp * W5[j] + PH[j])), y = ah * (0.5 + 0.46 * Math.cos(sp * W5[(j + 2) % 5] * 1.3 + PH[j] * 1.7));
+    var r = aw * (0.34 + 0.08 * Math.sin(sp * 0.019 + j)), rgb = hexRGB(c[j]);
+    var cs = 'rgba(' + Math.round(rgb[0] * 255) + ',' + Math.round(rgb[1] * 255) + ',' + Math.round(rgb[2] * 255);
+    bgX.setTransform(1, 0, 0, 1, x, y); bgX.rotate(-0.6 + 0.25 * Math.sin(sp * 0.013 + j * 1.9)); bgX.scale(1.9, 0.62);
+    var g = bgX.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, cs + (j === 1 || j === 4 ? ',0.75)' : ',0.9)')); g.addColorStop(0.55, cs + ',0.35)'); g.addColorStop(1, cs + ',0)');
+    bgX.fillStyle = g; bgX.fillRect(-r, -r, 2 * r, 2 * r);
+  }
+  bgX.setTransform(1, 0, 0, 1, 0, 0);
+  var dark = 1 - P.sfondoLuminosita / 100;
+  if (dark > 0) { bgX.fillStyle = 'rgba(0,0,0,' + (dark * 0.92).toFixed(3) + ')'; bgX.fillRect(0, 0, aw, ah); }
+  bgDirty = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Beam as a tube: every segment is the convex hull of the projected    */
+/* cross-sections at both ends. It can neither twist nor collapse.     */
+/* ------------------------------------------------------------------ */
+var HX = new Float64Array(8192), HY = new Float64Array(8192), HN = 0, HIDX = [], HL = new Int32Array(8300);
+function hcross(o, a, b) { return (HX[a] - HX[o]) * (HY[b] - HY[o]) - (HY[a] - HY[o]) * (HX[b] - HX[o]); }
+function hullPath(c2) {
+  if (HN < 3) return false;
+  HIDX.length = HN; for (var i = 0; i < HN; i++) HIDX[i] = i;
+  HIDX.sort(function (a, b) { return HX[a] - HX[b] || HY[a] - HY[b]; });
+  var k = 0, t;
+  for (i = 0; i < HN; i++) { while (k >= 2 && hcross(HL[k - 2], HL[k - 1], HIDX[i]) <= 0) k--; HL[k++] = HIDX[i]; }
+  for (i = HN - 2, t = k + 1; i >= 0; i--) { while (k >= t && hcross(HL[k - 2], HL[k - 1], HIDX[i]) <= 0) k--; HL[k++] = HIDX[i]; }
+  k--;
+  if (k < 3) return false;
+  c2.moveTo(HX[HL[0]], HY[HL[0]]);
+  for (i = 1; i < k; i++) c2.lineTo(HX[HL[i]], HY[HL[i]]);
+  c2.closePath();
+  return true;
+}
+/* collect the projected ends of segment s (fraction t0..t1) of every path in the group */
+function gatherHull(G, s, t0, t1, innerOnly) {
+  HN = 0;
+  var base = s * 3;
+  for (var i = 0; i < G.paths.length; i++) {
+    if (innerOnly && !G.inner[i]) continue;
+    var p = G.paths[i].pts;
+    if (p.length < base + 6) continue;
+    var ax = p[base], ay = p[base + 1], az = p[base + 2], dx = p[base + 3] - ax, dy = p[base + 4] - ay, dz = p[base + 5] - az;
+    var z0 = az + dz * t0;
+    if (z0 >= ZNEAR) continue;
+    var e = t1; if (az + dz * t1 >= ZNEAR) e = (ZNEAR - az) / dz;
+    if (HN > 124) break;
+    proj(ax + dx * t0, ay + dy * t0, z0); HX[HN] = PX; HY[HN] = PY; HN++;
+    proj(ax + dx * e, ay + dy * e, az + dz * e); HX[HN] = PX; HY[HN] = PY; HN++;
+  }
+}
+function lightFill(style) {
+  var pth = new Path2D();
+  if (!hullPath(pth)) return;
+  LX.fillStyle = style; LX.fill(pth);
+  stats.fills++;
+}
+function fillHull(c, v) {
+  lightFill('rgb(' + Math.min(255, Math.round(c[0] * v)) + ',' + Math.min(255, Math.round(c[1] * v)) + ',' + Math.min(255, Math.round(c[2] * v)) + ')');
+}
+
+var stats = { fills: 0, paths: 0 };
+var FADE = { x0: 0, y0: 0, x1: 0, y1: 0, ok: false, pos: new Float64Array(9), fade: new Float64Array(9) };
+function setupFade(G, s, hazeLen) {
+  var ax = 0, ay = 0, az = 0, dx = 0, dy = 0, dz = 0, n = G.paths.length, base = s * 3, i;
+  for (i = 0; i < n; i++) { var p = G.paths[i].pts; ax += p[base]; ay += p[base + 1]; az += p[base + 2]; dx += p[base + 3]; dy += p[base + 4]; dz += p[base + 5]; }
+  ax /= n; ay /= n; az /= n; dx = dx / n - ax; dy = dy / n - ay; dz = dz / n - az;
+  var tc = 1; if (az + dz >= ZNEAR) tc = Math.max(0, (ZNEAR - az) / dz);
+  if (az >= ZNEAR || tc <= 0) { FADE.ok = false; return; }
+  proj(ax, ay, az); var x0 = PX, y0 = PY;
+  proj(ax + dx * tc, ay + dy * tc, az + dz * tc); var x1 = PX, y1 = PY;
+  var L = Math.hypot(x1 - x0, y1 - y0);
+  FADE.x0 = x0; FADE.y0 = y0; FADE.x1 = x1; FADE.y1 = y1; FADE.ok = L > 1;
+  var len3 = Math.hypot(dx, dy, dz);
+  for (i = 0; i < 9; i++) {
+    var t = tc * Math.pow(i / 8, 2.2);
+    proj(ax + dx * t, ay + dy * t, az + dz * t);
+    FADE.pos[i] = FADE.ok ? Math.min(1, Math.hypot(PX - x0, PY - y0) / L) : 0;
+    FADE.fade[i] = Math.exp(-len3 * t / hazeLen);
+  }
+}
+function fillHullFade(c, v) {
+  var st;
+  if (!FADE.ok) { fillHull(c, v * FADE.fade[4]); return; }
+  var g = LX.createLinearGradient(FADE.x0, FADE.y0, FADE.x1, FADE.y1), last = -1;
+  for (var i = 0; i < 9; i++) {
+    var q = v * FADE.fade[i], p = Math.max(last + 1e-4, FADE.pos[i]);
+    if (p > 1) break;
+    st = 'rgb(' + Math.min(255, Math.round(c[0] * q)) + ',' + Math.min(255, Math.round(c[1] * q)) + ',' + Math.min(255, Math.round(c[2] * q)) + ')';
+    g.addColorStop(p, st); last = p;
+  }
+  lightFill(g);
+}
+
+function renderLight() {
+  var N = bandCol.length, NR = OFFS.length, hasInner = LEVELS[level].inner > 0;
+  GLOW = LEVELS[level].bloom && P.bagliore > 0;
+  LX.setTransform(1, 0, 0, 1, 0, 0); LX.globalAlpha = 1; LX.globalCompositeOperation = 'source-over';
+  LX.clearRect(0, 0, ltC.width, ltC.height);
+  LX.setTransform(LS, 0, 0, LS, 0, 0); LX.globalCompositeOperation = 'lighter';
+
+
+  var sx = W * P.luceX / 100 - pcx, sy = -(H * P.luceY / 100 - pcy), sz = H * P.luceZ / 100;
+  var al = Math.hypot(sx, sy, sz) || 1, dx = -sx / al, dy = -sy / al, dz = -sz / al;
+  var u1x = dy, u1y = -dx, u1z = 0, l1 = Math.hypot(u1x, u1y);
+  if (l1 < 1e-6) { u1x = 1; u1y = 0; l1 = 1; }
+  u1x /= l1; u1y /= l1;
+  var u2x = dy * u1z - dz * u1y, u2y = dz * u1x - dx * u1z, u2z = dx * u1y - dy * u1x;
+  var sr0 = H * P.dimensionePrisma / 100;
+  var off = P.mira / 100 * sr0 * 0.45;
+  var ox = sx + u1x * off, oy = sy + u1y * off, oz = sz;
+  var bw = sr0 * P.larghezzaRaggio / 100, rad = bw * 0.5;
+  var startIn = isInside(ox, oy, oz);
+  var gain = (0.35 + 1.5 * (P.luminosita / 100)) * 0.85;   // additive blend: a touch lower than the old 'screen' look
+  var hazeLen = Math.hypot(W, H) * (2.2 - 1.8 * P.foschia / 100);
+  var b, r, i, s, z;
+  var hot = [];
+  stats.fills = 0; stats.paths = 0;
+  var wOuter = hasInner ? 0.5 : 1, wInner = 0.5;
+
+  for (b = 0; b < N; b++) {
+    var n2 = refrIndex(bandLam[b]);
+    var groups = {}, gl = [];
+    for (r = 0; r < NR; r++) {
+      var o = OFFS[r], x0 = ox + (u1x * o[0] + u2x * o[1]) * rad, y0 = oy + (u1y * o[0] + u2y * o[1]) * rad, z0 = oz + (u1z * o[0] + u2z * o[1]) * rad;
+      var out = [];
+      trace(x0, y0, z0, dx, dy, dz, 1, startIn, n2, 0, '', [x0, y0, z0], [], out);
+      stats.paths += out.length;
+      for (i = 0; i < out.length; i++) {
+        var pth = out[i], g = groups[pth.sig];
+        if (!g) { g = groups[pth.sig] = { sig: pth.sig, paths: [], inner: [], nIn: 0 }; gl.push(g); }
+        g.paths.push(pth); g.inner.push(o[2]); if (o[2]) g.nIn++;
+        if (r === 0 && b === (N >> 1)) { var pp = pth.pts; for (var j = 3; j < pp.length - 3; j += 3) hot.push(pp[j], pp[j + 1], pp[j + 2], pth.I[j / 3 - 1]); }
+      }
+    }
+    for (var gi = 0; gi < gl.length; gi++) {
+      var G = gl[gi];
+      if (G.paths.length < 3) continue;                   // a sliver of 1-2 rays is not a beam
+      var achro = G.sig.length === 1 && ((G.sig.charCodeAt(0) - 65) & 1);
+      var nseg = Infinity;
+      for (i = 0; i < G.paths.length; i++) nseg = Math.min(nseg, G.paths[i].pts.length / 3 - 1);
+      // share of the beam that took this route (edge-straddling beams split their energy)
+      var share = Math.min(1, G.paths.length / NR * 1.15);
+      for (s = 0; s < nseg; s++) {
+        var sum = s === 0 || achro;
+        if (sum && b !== 0) continue;
+        var c = sum ? colSum : bandCol[b], cm = Math.max(c[0], c[1], c[2]);
+        var Iv = 0; for (i = 0; i < G.paths.length; i++) Iv += G.paths[i].I[s];
+        Iv = Iv / G.paths.length * gain * 255 * (0.55 + 0.45 * share);
+        if (Iv * cm < 0.8) continue;
+        if (s === nseg - 1) {
+          // open-ended ray: one hull, faded along its length with a perspective-correct gradient
+          setupFade(G, s, hazeLen);
+          gatherHull(G, s, 0, 1, false); fillHullFade(c, Iv * wOuter);
+          if (hasInner && G.nIn >= 3) { gatherHull(G, s, 0, 1, true); fillHullFade(c, Iv * wInner); }
+        } else {
+          gatherHull(G, s, 0, 1, false); fillHull(c, Iv * wOuter);
+          if (hasInner && G.nIn >= 3) { gatherHull(G, s, 0, 1, true); fillHull(c, Iv * wInner); }
+        }
+      }
+    }
+  }
+  for (i = 0; i < hot.length; i += 4) {
+    var hi = hot[i + 3];
+    if (hi < 0.03 || hot[i + 2] >= ZNEAR) continue;
+    proj(hot[i], hot[i + 1], hot[i + 2]);
+    var kk = CAMD / (CAMD - hot[i + 2]), rr = bw * kk * (0.8 + hi);
+    glowSprite(PX - rr, PY - rr, rr * 2, Math.min(1, 0.28 * hi * gain));
+  }
+  if (P.mostraSorgente && oz < ZNEAR) {
+    proj(ox, oy, oz);
+    var ks = CAMD / (CAMD - oz), sr = bw * 3 * ks;
+    if (PX > -sr && PX < W + sr && PY > -sr && PY < H + sr) {
+      glowSprite(PX - sr, PY - sr, sr * 2, Math.min(1, 0.7 * gain));
+      glowSprite(PX - sr * 0.35, PY - sr * 0.35, sr * 0.7, 1);
+    }
+  }
+  LX.globalAlpha = 1;
+}
+var GLOW = false, HALF = [];
+function glowSprite(x, y, sz, a) {
+  LX.globalAlpha = a; LX.drawImage(gC, x, y, sz, sz);
+  LX.globalAlpha = 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Grain gradient on the glass faces                                   */
+/* ------------------------------------------------------------------ */
+function drawGrainGlass() {
+  if (!P.granaVetro || P.granaForza <= 0) return;
+  var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity, i, k;
+  var SX = [], SY = [];
+  for (i = 0; i < WV.length; i++) {
+    proj(WV[i][0], WV[i][1], WV[i][2]); SX.push(PX); SY.push(PY);
+    if (PX < minx) minx = PX; if (PX > maxx) maxx = PX; if (PY < miny) miny = PY; if (PY > maxy) maxy = PY;
+  }
+  minx = Math.max(0, Math.floor(minx) - 3); miny = Math.max(0, Math.floor(miny) - 3);
+  maxx = Math.min(W, Math.ceil(maxx) + 3); maxy = Math.min(H, Math.ceil(maxy) + 3);
+  var bwid = maxx - minx, bhei = maxy - miny;
+  if (bwid < 2 || bhei < 2) return;
+  pX.setTransform(1, 0, 0, 1, 0, 0);
+  pX.globalCompositeOperation = 'source-over'; pX.globalAlpha = 1;
+  pX.clearRect(minx, miny, bwid, bhei);
+  var pal = [P.granaColore1, P.granaColore2, P.granaColore3, P.granaColore4].map(hexRGB);
+  function palNum(x) {                    // cyclic palette, smooth between stops
+    x = ((x % 1) + 1) % 1 * 4;
+    var i0 = Math.floor(x) % 4, i1 = (i0 + 1) % 4, t = x - Math.floor(x), a = pal[i0], b = pal[i1];
+    t = t * t * (3 - 2 * t);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  }
+  function palAt(x) { var c = palNum(x); return 'rgb(' + Math.round(c[0] * 255) + ',' + Math.round(c[1] * 255) + ',' + Math.round(c[2] * 255) + ')'; }
+  function phaseOf(nW) { return 0.1 + 0.95 * Math.atan2(nW[0], nW[2]) / (Math.PI / 2) + 0.55 * nW[1] + 0.2 * (nW[0] * KEY[0] + nW[1] * KEY[1] + nW[2] * KEY[2]); }
+  var grainA = 0.08 + 0.72 * P.granaQuantita / 100, minArea = 6;
+  // 1) rounded edges and corners: many tiny flat patches, each coloured exactly like the surface
+  //    it continues. Filled and stroked in the same opaque colour, so neighbours leave no seams.
+  var bevelPath = null;
+  if (ROUNDED) {
+    bevelPath = new Path2D();
+    pX.lineJoin = 'round'; pX.lineWidth = 1.3;
+    for (i = 0; i < FACES.length; i++) {
+      var fb = FI[i]; if (!fb.front || FACES[i].kind === 0) continue;
+      var vb = FACES[i].v, c = palNum(phaseOf(FN[i]) + FACES[i].sc * 0.7);
+      var sh = Math.max(0, 0.16 * (1 - fb.diff) - 0.25 * fb.fres), spb = fb.spec > 0.01 ? 0.3 * fb.spec : 0;
+      var cr = (c[0] * (1 - sh)) * (1 - spb) + spb, cg = (c[1] * (1 - sh)) * (1 - spb) + spb, cb = (c[2] * (1 - sh)) * (1 - spb) + spb;
+      var col = 'rgb(' + Math.round(cr * 255) + ',' + Math.round(cg * 255) + ',' + Math.round(cb * 255) + ')';
+      pX.beginPath();
+      for (k = 0; k < vb.length; k++) { if (k) pX.lineTo(SX[vb[k]], SY[vb[k]]); else pX.moveTo(SX[vb[k]], SY[vb[k]]); }
+      pX.closePath();
+      pX.fillStyle = col; pX.strokeStyle = col; pX.fill(); pX.stroke();
+      for (k = 0; k < vb.length; k++) { if (k) bevelPath.lineTo(SX[vb[k]], SY[vb[k]]); else bevelPath.moveTo(SX[vb[k]], SY[vb[k]]); }
+      bevelPath.closePath();
+    }
+    // one grain pass over all the rounded parts
+    pX.save();
+    pX.globalAlpha = grainA * 0.45; pX.fillStyle = noiseP.glL; pX.fill(bevelPath);
+    pX.globalAlpha = grainA * 0.6;  pX.fillStyle = noiseP.glD; pX.fill(bevelPath);
+    pX.restore();
+  }
+  // 2) flat faces: gradient and grain mapped onto the surface
+  for (i = 0; i < FACES.length; i++) {
+    var f = FI[i]; if (!f.front || FACES[i].kind !== 0) continue;
+    var F = FACES[i], v = F.v, uv = F.uv, nW = FN[i];
+    // colour phase comes from where the facet is pointing: turning the solid shifts the colours
+    var phase = phaseOf(nW);
+    // gradient laid out in the facet's own coordinates, so it sticks to the surface
+    var gl2 = F.gu * F.gu + F.gv * F.gv, grad = null;
+    if (gl2 > 1e-6) {
+      var ka = (SMIN - F.g0) / gl2, kb = (SMAX - F.g0) / gl2;
+      grad = pX.createLinearGradient(F.gu * ka, F.gv * ka, F.gu * kb, F.gv * kb);
+      for (k = 0; k <= 6; k++) grad.addColorStop(k / 6, palAt(phase + k / 6 * 0.7));
+    }
+    var fill = grad || palAt(phase + 0.25);
+    var shade = 0.32 * (1 - f.diff) - 0.25 * f.fres;
+    var spec = f.spec > 0.01 ? 0.35 * f.spec : 0;
+    // one affine map per triangle of the fan: exact at every vertex, so neighbours meet seamlessly
+    for (k = 1; k < v.length - 1; k++) {
+      var i0 = v[0], i1 = v[k], i2 = v[k + 1];
+      var x0 = SX[i0], y0 = SY[i0], X1 = SX[i1] - x0, Y1 = SY[i1] - y0, X2 = SX[i2] - x0, Y2 = SY[i2] - y0;
+      if (Math.abs(X1 * Y2 - X2 * Y1) * 0.5 < minArea) continue;
+      var u0 = uv[0][0], w0 = uv[0][1], du1 = uv[k][0] - u0, dv1 = uv[k][1] - w0, du2 = uv[k + 1][0] - u0, dv2 = uv[k + 1][1] - w0;
+      var det = du1 * dv2 - du2 * dv1;
+      if (Math.abs(det) < 1e-9) continue;
+      var ma = (X1 * dv2 - X2 * dv1) / det, mc = (X2 * du1 - X1 * du2) / det;
+      var mb = (Y1 * dv2 - Y2 * dv1) / det, md = (Y2 * du1 - Y1 * du2) / det;
+      pX.setTransform(ma, mb, mc, md, x0 - ma * u0 - mc * w0, y0 - mb * u0 - md * w0);
+      // grow the triangle a hair so anti-aliased seams between neighbours disappear
+      var cu = (uv[0][0] + uv[k][0] + uv[k + 1][0]) / 3, cw = (uv[0][1] + uv[k][1] + uv[k + 1][1]) / 3, gr = 1.012;
+      pX.beginPath();
+      pX.moveTo(cu + (uv[0][0] - cu) * gr, cw + (uv[0][1] - cw) * gr);
+      pX.lineTo(cu + (uv[k][0] - cu) * gr, cw + (uv[k][1] - cw) * gr);
+      pX.lineTo(cu + (uv[k + 1][0] - cu) * gr, cw + (uv[k + 1][1] - cw) * gr);
+      pX.closePath();
+      pX.globalAlpha = 1;
+      pX.fillStyle = fill; pX.fill();
+      if (shade > 0) { pX.fillStyle = 'rgba(0,0,0,' + shade.toFixed(3) + ')'; pX.fill(); }
+      if (spec > 0) { pX.fillStyle = 'rgba(255,255,255,' + spec.toFixed(3) + ')'; pX.fill(); }
+      // grain in surface coordinates: it stretches and slides with the face
+      pX.globalAlpha = grainA * 0.45; pX.fillStyle = noiseP.glL; pX.fill();
+      pX.globalAlpha = grainA * 0.6;  pX.fillStyle = noiseP.glD; pX.fill();
+      pX.globalAlpha = 1;
+    }
+  }
+  pX.setTransform(1, 0, 0, 1, 0, 0);
+  pX.globalCompositeOperation = 'source-over'; pX.globalAlpha = 1;
+  ctx.globalAlpha = Math.min(1, P.granaForza / 100 * (0.35 + 0.65 * P.opacitaVetro / 100) * 1.35);
+  ctx.drawImage(pC, minx, miny, bwid, bhei, minx, miny, bwid, bhei);
+  ctx.globalAlpha = 1;
+}
+
+/* glass body */
+var KEY = (function () { var v = [-0.45, 0.75, 0.5], l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; })();
+function faceInfo(i) {
+  var c = FC[i], n = FN[i];
+  var vx = -c[0], vy = -c[1], vz = CAMD - c[2], vl = Math.hypot(vx, vy, vz);
+  vx /= vl; vy /= vl; vz /= vl;
+  var nv = n[0] * vx + n[1] * vy + n[2] * vz;
+  var hx = KEY[0] + vx, hy = KEY[1] + vy, hz = KEY[2] + vz, hl = Math.hypot(hx, hy, hz);
+  var nh = Math.max(0, (n[0] * hx + n[1] * hy + n[2] * hz) / hl);
+  return { front: nv > 0, fres: Math.pow(1 - Math.abs(nv), 3), spec: Math.pow(nh, 60), diff: Math.max(0, n[0] * KEY[0] + n[1] * KEY[1] + n[2] * KEY[2]) };
+}
+function facePath(i) {
+  var v = FACES[i].v;
+  ctx.beginPath();
+  for (var k = 0; k < v.length; k++) { var w = WV[v[k]]; proj(w[0], w[1], w[2]); if (k) ctx.lineTo(PX, PY); else ctx.moveTo(PX, PY); }
+  ctx.closePath();
+}
+var FI = [];
+function drawClearFront(t, op) {
+  // light the glass adds, as an opaque layer on black: no transparent overlaps, so no seams
+  var minx = W, miny = H, maxx = 0, maxy = 0, i, k, SX = [], SY = [];
+  for (i = 0; i < WV.length; i++) {
+    proj(WV[i][0], WV[i][1], WV[i][2]); SX.push(PX); SY.push(PY);
+    if (PX < minx) minx = PX; if (PX > maxx) maxx = PX; if (PY < miny) miny = PY; if (PY > maxy) maxy = PY;
+  }
+  minx = Math.max(0, Math.floor(minx) - 3); miny = Math.max(0, Math.floor(miny) - 3);
+  maxx = Math.min(W, Math.ceil(maxx) + 3); maxy = Math.min(H, Math.ceil(maxy) + 3);
+  if (maxx - minx < 2 || maxy - miny < 2) return;
+  pX.setTransform(1, 0, 0, 1, 0, 0); pX.globalCompositeOperation = 'source-over'; pX.globalAlpha = 1;
+  pX.fillStyle = '#000'; pX.fillRect(minx, miny, maxx - minx, maxy - miny);
+  pX.lineJoin = 'round'; pX.lineWidth = 1.3;
+  for (i = 0; i < FACES.length; i++) {
+    var f = FI[i]; if (!f.front) continue;
+    var a = (0.025 + 0.26 * Math.pow(f.diff, 1.4) + 0.32 * f.fres) * op * 1.25, sp = f.spec > 0.01 ? 0.35 * f.spec * (0.4 + op) : 0;
+    var col = 'rgb(' + Math.min(255, Math.round((t[0] * a + sp) * 255)) + ',' + Math.min(255, Math.round((t[1] * a + sp) * 255)) + ',' + Math.min(255, Math.round((t[2] * a + sp) * 255)) + ')';
+    var v = FACES[i].v;
+    pX.beginPath();
+    for (k = 0; k < v.length; k++) { if (k) pX.lineTo(SX[v[k]], SY[v[k]]); else pX.moveTo(SX[v[k]], SY[v[k]]); }
+    pX.closePath();
+    pX.fillStyle = col; pX.fill();
+    if (FACES[i].kind !== 0) { pX.strokeStyle = col; pX.stroke(); }
+  }
+  LX.globalCompositeOperation = 'lighter';
+  LX.drawImage(pC, minx, miny, maxx - minx, maxy - miny, minx, miny, maxx - minx, maxy - miny);
+}
+function drawGlass(front) {
+  var t = hexRGB(P.tintaVetro), op = P.opacitaVetro / 100;
+  var tr = Math.round(t[0] * 255), tg = Math.round(t[1] * 255), tb = Math.round(t[2] * 255);
+  ctx.lineJoin = 'round';
+  if (front) {
+    if (!(P.granaVetro && P.granaForza > 0)) drawClearFront(t, op);
+  } else {
+    // back of the solid seen through the glass: the large faces are enough
+    for (var i = 0; i < FACES.length; i++) {
+      var f = FI[i];
+      if (f.front || FACES[i].kind !== 0) continue;
+      facePath(i);
+      ctx.fillStyle = 'rgba(' + tr + ',' + tg + ',' + tb + ',' + ((0.03 + 0.07 * f.diff) * op).toFixed(4) + ')';
+      ctx.fill();
+    }
+  }
+  // edges
+  var er = Math.round(165 + t[0] * 90), eg = Math.round(165 + t[1] * 90), eb = Math.round(165 + t[2] * 90);
+  for (var k = 0; k < EDGES.length; k++) {
+    var E = EDGES[k], fa = FI[E[2]], fb = E[3] >= 0 ? FI[E[3]] : fa;
+    var isFront = fa.front || fb.front;
+    if (isFront !== front) continue;
+    var sil = fa.front !== fb.front;                  // silhouette edges read brightest
+    var lit = Math.max(fa.diff, fb.diff), sp = Math.max(fa.spec, fb.spec);
+    var al = front ? (sil ? 0.5 : 0.34) + 0.35 * lit + 0.5 * sp : 0.12 + 0.1 * lit;
+    al *= 0.45 + op;
+    var A = WV[E[0]], B = WV[E[1]];
+    proj(A[0], A[1], A[2]); var x0 = PX, y0 = PY; proj(B[0], B[1], B[2]);
+    ctx.strokeStyle = 'rgba(' + er + ',' + eg + ',' + eb + ',' + Math.min(1, al).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, H * 0.0015) * (front ? 1 : 0.7);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(PX, PY); ctx.stroke();
+  }
+  if (front && ROUNDED) {
+    // soft silhouette: a faint outline plus a wider halo; the bevel facets carry the highlights
+    HN = 0;
+    for (k = 0; k < WV.length && HN < 8180; k++) { proj(WV[k][0], WV[k][1], WV[k][2]); HX[HN] = PX; HY[HN] = PY; HN++; }
+    if (HN >= 3) {
+      ctx.beginPath();
+      if (hullPath(ctx)) {
+        ctx.strokeStyle = 'rgba(' + er + ',' + eg + ',' + eb + ',' + (0.10 * (0.45 + op)).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(2, H * 0.004); ctx.stroke();
+        ctx.strokeStyle = 'rgba(' + er + ',' + eg + ',' + eb + ',' + (0.30 * (0.45 + op)).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1, H * 0.0011); ctx.stroke();
+      }
+    }
+  }
+  if (front && !ROUNDED) {
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.22 + 0.3 * op).toFixed(3) + ')';
+    for (k = 0; k < WV.length; k++) { var w = WV[k]; proj(w[0], w[1], w[2]); ctx.beginPath(); ctx.arc(PX, PY, Math.max(1, H * 0.0016), 0, 6.283); ctx.fill(); }
+  }
+}
+
+function drawIconShade(c2, mode) {
+  var a = P.zonaIcone / 100; if (a <= 0) return;
+  var ctx = c2;
+  var bg = hexRGB(P.sfondo);
+  var c = 'rgba(' + Math.round(bg[0] * 89) + ',' + Math.round(bg[1] * 89) + ',' + Math.round(bg[2] * 89);
+  var g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.min(W, H) * 0.75);
+  g.addColorStop(0, c + ',' + (0.85 * a) + ')'); g.addColorStop(0.55, c + ',' + (0.45 * a) + ')'); g.addColorStop(1, c + ',0)');
+  ctx.save(); if (mode) ctx.globalCompositeOperation = mode;
+  ctx.fillStyle = g; ctx.fillRect(0, 0, Math.min(W, H) * 0.75, Math.min(W, H) * 0.75);
+  ctx.restore();
+}
+
+function render() {
+  frameNo++;
+  if (P.sfondoModo === 1) { if (bgDirty || simT - lastBgT >= 1 / 30 || simT < lastBgT) { drawAnimBackground(simT); lastBgT = simT; } }
+  else if (bgDirty) drawBackground();
+  if (gnDirty) drawGrainLayer();
+  setupCamera();
+  updateWorld();
+  FI = []; for (var i = 0; i < FACES.length; i++) FI.push(faceInfo(i));
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  var box = solidBox(), clr = glassBox ? unionBox(glassBox, box) : [0, 0, W, H];
+  ctx.clearRect(clr[0], clr[1], clr[2] - clr[0], clr[3] - clr[1]);
+  glassBox = box;
+  drawGlass(false);
+  drawGrainGlass();
+  renderLight();
+
+  if (GLOW) {
+    // successive halvings: each one is an exact 2x2 average, far cheaper than one big high-quality shrink
+    var src = ltC;
+    for (var hi = 0; hi < HALF.length; hi++) {
+      var hc = HALF[hi]; hc.x.globalCompositeOperation = 'copy';
+      hc.x.drawImage(src, 0, 0, src.width, src.height, 0, 0, hc.c.width, hc.c.height);
+      src = hc.c;
+    }
+    sX.globalCompositeOperation = 'copy';
+    sX.drawImage(src, 0, 0, src.width, src.height, 0, 0, sC.width, sC.height);
+    bX.globalCompositeOperation = 'copy'; bX.filter = 'blur(2.5px)';
+    bX.drawImage(sC, 0, 0); bX.filter = 'none'; bX.globalCompositeOperation = 'source-over';
+  }
+  var gOp = GLOW ? Math.min(1, P.bagliore / 100 * 1.1).toFixed(3) : '0';
+  if (bC.style.opacity !== gOp) bC.style.opacity = gOp;
+  ctx.globalCompositeOperation = 'source-over';
+  drawGlass(true);
+  drawIconShade(LX, 'destination-out');     // keep the icon corner dark even where a beam crosses it
+  LX.setTransform(1, 0, 0, 1, 0, 0);
+}
+var glassBox = null, lastBgT = -1;
+function solidBox() {
+  var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (var i = 0; i < WV.length; i++) {
+    proj(WV[i][0], WV[i][1], WV[i][2]);
+    if (PX < x0) x0 = PX; if (PX > x1) x1 = PX; if (PY < y0) y0 = PY; if (PY > y1) y1 = PY;
+  }
+  var m = 6 + H * 0.004;
+  return [Math.max(0, Math.floor(x0 - m)), Math.max(0, Math.floor(y0 - m)), Math.min(W, Math.ceil(x1 + m)), Math.min(H, Math.ceil(y1 + m))];
+}
+function unionBox(a, b) { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; }
+
+/* ------------------------------------------------------------------ */
+/* Loop, pause, auto quality                                           */
+/* ------------------------------------------------------------------ */
+var raf = 0, running = false, lastReal = 0, fpsWin = { n: 0, t0: 0, fps: 0 }, degradeAt = 0;
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  var dt = lastReal ? Math.min(0.05, (now - lastReal) / 1000) : 1 / 60; lastReal = now;
+  update(dt); render();
+  fpsWin.n++; if (!fpsWin.t0) fpsWin.t0 = now;
+  if (now - fpsWin.t0 >= 2000) {
+    fpsWin.fps = fpsWin.n * 1000 / (now - fpsWin.t0); fpsWin.n = 0; fpsWin.t0 = now;
+    if (P.qualita === 0 && !levelLocked && fpsWin.fps < 40 && level < LEVELS.length - 1 && now > degradeAt) { level++; resize(); buildBands(); degradeAt = now + 2500; }
+  }
+  if (P.diagnostica) updateDiag();
+}
+function start() { if (running) return; running = true; lastReal = 0; fpsWin.n = 0; fpsWin.t0 = 0; raf = requestAnimationFrame(frame); }
+function stop() { running = false; cancelAnimationFrame(raf); }
+
+/* ------------------------------------------------------------------ */
+/* Lively API                                                          */
+/* ------------------------------------------------------------------ */
+var propCount = 0, lastProp = '-';
+var COLOR_KEYS = { colore1: 1, colore2: 1, colore3: 1, colore4: 1, colore5: 1, sfondo: 1, tintaVetro: 1,
+  sfondoColore1: 1, sfondoColore2: 1, sfondoColore3: 1, sfondoColore4: 1, granaColore1: 1, granaColore2: 1, granaColore3: 1, granaColore4: 1 };
+window.livelyPropertyListener = function (name, val) {
+  propCount++; lastProp = name + ' = ' + val;
+  if (!(name in P)) return;
+  if (COLOR_KEYS[name]) val = normHex(val);
+  else if (typeof P[name] === 'number') val = Number(val);
+  else if (typeof P[name] === 'boolean') val = (val === true || val === 'true');
+  P[name] = val;
+  if (/^sfondo|^grana|^prisma/.test(name)) bgDirty = true;
+  if (/^sfondo|^grana|^zonaIcone/.test(name)) gnDirty = true;
+  if (name === 'forma' || name === 'dimensionePrisma') geoDirty = true;
+  if (name === 'palette' || /^colore/.test(name)) buildBands();
+  if (name === 'modoRotazione') { ptr.lx = null; tYaw = yaw; tPitch = pitch; }
+  if (name === 'qualita') { levelLocked = val !== 0; level = val === 1 ? 0 : val === 2 ? 2 : val === 3 ? 3 : 0; resize(); buildBands(); }
+  if (name === 'diagnostica') diagEl.style.display = val ? 'block' : 'none';
+  if (!running) render();
+};
+window.livelyWallpaperPlaybackChanged = function (d) {
+  var s = typeof d === 'string' ? JSON.parse(d) : d;
+  if (s && s.IsPaused) stop(); else start();
+};
+function updateDiag() {
+  diagEl.textContent =
+    'fps: ' + fpsWin.fps.toFixed(1) + '   level: ' + level + (levelLocked ? ' (locked)' : ' (auto)') +
+    '\nbands: ' + bandCol.length + '   rays/band: ' + OFFS.length + '   paths: ' + stats.paths + '   fills: ' + stats.fills +
+    '\nyaw: ' + (yaw * 57.3).toFixed(1) + '°  pitch: ' + (pitch * 57.3).toFixed(1) + '°   idle: ' + idleBlend.toFixed(2) +
+    '\nmouse events: ' + (moveCount || 'NEVER RECEIVED (Lively: Settings > Wallpaper > Input = Mouse)') +
+    '\nproperties: ' + propCount + '   last: ' + lastProp +
+    '\nerrors: ' + (window.__errs.length ? window.__errs[window.__errs.length - 1] : 'none');
+}
+window.__scene = {
+  stop: stop, start: start,
+  step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+  pointer: function (x, y) { onMove(x, y); },
+  state: function () { return { yaw: yaw, pitch: pitch, idle: idleBlend, level: level, fills: stats.fills, paths: stats.paths, W: W, H: H }; },
+  P: P
+};
+window.addEventListener('resize', function () { resize(); if (!running) render(); });
+buildGlowSprite(); buildNoise(); resize(); buildBands(); start();
+})();
+</script>
+</body>
+</html>

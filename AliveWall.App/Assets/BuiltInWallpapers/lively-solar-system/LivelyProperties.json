@@ -1,0 +1,63 @@
+{
+  "labelMovimento": { "type": "label", "value": "Motion" },
+  "velocita": {
+    "type": "slider", "value": 100, "min": 0, "max": 300, "step": 5,
+    "text": "Time speed",
+    "help": "100 = one Earth year every 15 minutes. Every other period follows in true proportion. 0 freezes everything."
+  },
+  "giroLento": {
+    "type": "slider", "value": 100, "min": 0, "max": 300, "step": 5,
+    "text": "Orbit around the body",
+    "help": "How fast the camera circles the body you have landed on. 100 = one turn every six minutes."
+  },
+  "ritmoLune": {
+    "type": "slider", "value": 1, "min": 1, "max": 20, "step": 1,
+    "text": "Slow the moons down",
+    "help": "1 keeps the moons in true proportion with the planets, so Io really does whip around Jupiter. Raise it only if that feels too busy."
+  },
+
+  "labelVista": { "type": "label", "value": "Wide shot" },
+  "distanza": {
+    "type": "slider", "value": 230, "min": 80, "max": 420, "step": 5,
+    "text": "Distance",
+    "help": "How far the camera sits in the wide view. Higher fits more orbits in frame."
+  },
+  "inclinazione": {
+    "type": "slider", "value": 30, "min": 0, "max": 80, "step": 1,
+    "text": "Tilt",
+    "help": "Angle above the plane of the ecliptic. 0 looks along the plane edge on."
+  },
+  "campoVisivo": {
+    "type": "slider", "value": 52, "min": 30, "max": 80, "step": 1,
+    "text": "Field of view",
+    "help": "Degrees. Narrow looks like a long lens, wide exaggerates depth."
+  },
+
+  "labelScena": { "type": "label", "value": "What is drawn" },
+  "mostraOrbite": { "type": "checkbox", "value": true, "text": "Orbit lines" },
+  "mostraFascia": { "type": "checkbox", "value": true, "text": "Asteroid belt, Trojans and Kuiper belt" },
+  "densitaFascia": {
+    "type": "slider", "value": 100, "min": 20, "max": 100, "step": 5,
+    "text": "Belt density",
+    "help": "How many rocks are drawn. Lower it if the wallpaper costs too much on your machine."
+  },
+
+  "labelInterfaccia": { "type": "label", "value": "Interface" },
+  "margineFondo": {
+    "type": "slider", "value": 56, "min": 0, "max": 140, "step": 4,
+    "text": "Clearance for the taskbar",
+    "help": "Pixels kept free at the bottom so the taskbar does not cover the planet names. 56 suits a standard taskbar at 100% scaling; raise it at 125% or 150%, drop it to 0 if your taskbar auto-hides."
+  },
+  "interfaccia": {
+    "type": "checkbox", "value": true,
+    "text": "Show the interface",
+    "help": "Off leaves only the date and the small dot in the corner. The dot, or the H key, turns it back on."
+  },
+  "mostraBarra": { "type": "checkbox", "value": true, "text": "Bottom bar with the planet names" },
+  "mostraData": { "type": "checkbox", "value": true, "text": "Date in the corner" },
+  "diagnostica": {
+    "type": "checkbox", "value": false,
+    "text": "Diagnostics panel",
+    "help": "Shows frame rate, mouse events and property callbacks received from Lively. Useful only when something looks wrong."
+  }
+}

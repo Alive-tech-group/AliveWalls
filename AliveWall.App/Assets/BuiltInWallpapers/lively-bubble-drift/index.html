@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bubble Drift</title>
+<script>
+/* Error bar + Lively callback buffer. Registered before anything else. */
+(function () {
+  window.__errors = [];
+  function bar(msg) {
+    window.__errors.push(msg);
+    var b = document.getElementById('errbar');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'errbar';
+      b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#b3001e;color:#fff;font:12px/1.5 Consolas,monospace;padding:4px 10px;pointer-events:none;white-space:pre-wrap';
+      (document.body || document.documentElement).appendChild(b);
+    }
+    b.textContent = 'ERROR: ' + msg;
+  }
+  window.addEventListener('error', function (e) { bar((e.message || 'error') + (e.lineno ? ' @' + e.lineno : '')); });
+  window.addEventListener('unhandledrejection', function (e) { bar('promise: ' + ((e.reason && e.reason.message) || e.reason)); });
+  window.__bar = bar;
+  var q = { props: {}, play: null };
+  window.__livelyQueue = q;
+  window.livelyPropertyListener = function (n, v) { q.props[n] = v; };
+  window.livelyWallpaperPlaybackChanged = function (d) { q.play = d; };
+})();
+</script>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #150060; }
+canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#diag { position: fixed; right: 14px; bottom: 14px; z-index: 10; font: 12px/1.45 Consolas, ui-monospace, monospace;
+  color: #efe6ff; background: rgba(0,0,0,.55); padding: 8px 11px; border-radius: 6px; white-space: pre;
+  pointer-events: none; display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag"></div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aP;
+void main() { gl_Position = vec4(aP, 0.0, 1.0); }
+</script>
+
+<!-- shared by both shaders so the tiled bubble pass has no seam -->
+<script id="common" type="x-shader/x-fragment">
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float iconMask(vec2 uv) { return smoothstep(0.55, 0.0, length((uv - vec2(0.0, 1.0)) * vec2(1.3, 1.0))); }
+vec3 backdrop(vec2 uv) {                          // deep blue-violet with a soft vignette
+  vec2 d = (uv - vec2(0.52, 0.48)) * vec2(uRes.x / uRes.y, 1.0);
+  float v = exp(-dot(d, d) * 1.35 * uVig);
+  vec3 c = mix(uBgEdge, uBgMid, v);
+  return c * (1.0 - 0.35 * iconMask(uv));
+}
+</script>
+
+<script id="fsbg" type="x-shader/x-fragment">
+precision mediump float;
+uniform vec2 uRes; uniform float uTime, uVig; uniform vec3 uBgMid, uBgEdge;
+//COMMON
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  gl_FragColor = vec4(backdrop(uv) + (hash(gl_FragCoord.xy + fract(uTime * 7.13)) - 0.5) / 255.0, 1.0);
+}
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+#define MAXP 48
+uniform vec2  uRes;
+uniform float uTime, uVig, uTH, uDepth, uBack, uIcon;
+uniform vec3  uBgMid, uBgEdge, uColA, uColM, uColB;
+uniform int   uCount;
+uniform vec4  uB[MAXP];      // x, y, support radius (negative = back layer), hue 0..1
+const float KS = 0.75;
+//COMMON
+vec3 ramp(float t) {         // violet -> magenta -> coral
+  t = clamp(t, 0.0, 1.0);
+  return t < 0.5 ? mix(uColA, uColM, t * 2.0) : mix(uColM, uColB, t * 2.0 - 2.0 * 0.5);
+}
+// one layer of soft metaballs, shaded like matte glossless plastic lit by a warm light from below
+vec4 layer(float F, vec2 G, float RW, float HW) {
+  float g = F - uTH;
+  float dist = g / (length(G) + 1e-5);
+  float alpha = smoothstep(-1.0, 1.0, dist * uRes.y);
+  if (alpha <= 0.0) return vec4(0.0);
+  float Rl = RW / max(F, 1e-5), hue = HW / max(F, 1e-5);
+  float Fs = F / (F + KS), Ts = uTH / (uTH + KS);
+  vec2 Gs = G * KS / ((F + KS) * (F + KS));
+  float sg = sqrt(max(Fs - Ts, 0.0));
+  vec3 n = normalize(vec3(-uDepth * Rl * Gs, 2.0 * sg + 1e-4));
+  // the warm colour sits where the surface faces down, and fills the "warm" bubbles entirely
+  float down = max(0.0, -n.y), up = max(0.0, n.y);
+  float t = hue * 0.78 + 0.06 + pow(down, 1.3) * 0.95 * (1.0 - 0.3 * hue) - up * 0.25 * hue;
+  vec3 c = ramp(t);
+  float lum = 0.80 + 0.22 * n.z + 0.10 * down * (1.0 - n.z);
+  c *= lum;
+  c += (uColB * 0.25 + vec3(0.12, 0.0, 0.06)) * pow(max(0.0, -n.y), 3.0) * (1.0 - n.z) ;   // bright rim underneath
+  c = mix(c, c * 0.72, pow(1.0 - n.z, 4.0) * max(0.0, n.y));                           // top edge slightly darker
+  return vec4(c, alpha);
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float F0 = 0.0, R0 = 0.0, H0 = 0.0; vec2 G0 = vec2(0.0);   // back layer
+  float F1 = 0.0, R1 = 0.0, H1 = 0.0; vec2 G1 = vec2(0.0);   // front layer
+  for (int i = 0; i < MAXP; i++) {
+    if (i >= uCount) break;
+    vec4 b = uB[i];
+    float R = abs(b.z);
+    vec2 d = p - b.xy;
+    float R2 = R * R, x = 1.0 - dot(d, d) / R2;
+    if (x > 0.0) {
+      float x2 = x * x, f = x2 * x; vec2 gf = 3.0 * x2 * (-2.0 / R2) * d;
+      if (b.z > 0.0) { F1 += f; G1 += gf; R1 += f * R; H1 += f * b.w; }
+      else { F0 += f; G0 += gf; R0 += f * R; H0 += f * b.w; }
+    }
+  }
+  vec3 col = backdrop(uv);
+  vec4 back = layer(F0, G0, R0, H0);
+  back.rgb = mix(col, back.rgb * vec3(0.66, 0.52, 0.58), 0.88);  // farther away: darker and warmer, a touch of the backdrop
+  col = mix(col, back.rgb, back.a * uBack);
+  vec4 front = layer(F1, G1, R1, H1);
+  col = mix(col, front.rgb * (1.0 - uIcon * iconMask(uv)), front.a);
+  col += (hash(gl_FragCoord.xy + fract(uTime * 7.13)) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function () {
+'use strict';
+
+/* ---------------- parameters (keys = LivelyProperties keys) ---------------- */
+var P = {
+  numero: 38, dimensione: 100, velocita: 100, fusione: 55, profondita: 60,
+  palette: 0, coloreA: '#961efe', coloreB: '#ff2e4a', coloreSfondo: '#3a10d5',
+  vignetta: 60, zonaIcone: 45,
+  modo: 1, forza: 65, raggio: 16,
+  qualita: 1, diagnostica: false
+};
+var PALETTES = [                   // [top colour, bottom colour, backdrop centre]
+  ['#961efe', '#ff2e4a', '#3a10d5'],   // Original: violet / coral on blue-violet
+  ['#39c7ff', '#7a4dff', '#0b2f9e'],   // Ocean
+  ['#ff5fa8', '#ffb23a', '#5a1270'],   // Sunset
+  ['#4df0c0', '#2f8cff', '#063f5c'],   // Mint
+  ['#f2f2f7', '#9aa0b4', '#23262f']    // Mono
+];
+var QUALITY = [ { cap: 30, scale: 0.55 }, { cap: 60, scale: 0.75 }, { cap: 60, scale: 1.0 } ];
+
+/* ---------------- helpers ---------------- */
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+var rng = mulberry(20260924);
+function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+function hexToRgb(h) { h = String(h || '#000').replace('#', ''); if (h.length === 8) h = h.slice(2);
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  var n = parseInt(h, 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+function normColor(v) { var h = String(v || '').replace('#', ''); if (h.length === 8) h = h.slice(2); return '#' + h; }
+function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+/* ---------------- WebGL ---------------- */
+var canvas = document.getElementById('c');
+var gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false,
+  preserveDrawingBuffer: false, powerPreference: 'low-power' });
+if (!gl) { window.__bar('WebGL is not available'); return; }
+var COMMON = document.getElementById('common').textContent;
+function sh(type, id) { var s = gl.createShader(type);
+  gl.shaderSource(s, document.getElementById(id).textContent.replace('//COMMON', COMMON));
+  gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) window.__bar(id + ': ' + gl.getShaderInfoLog(s)); return s; }
+function program(fsId) { var pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'vs')); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fsId));
+  gl.bindAttribLocation(pr, 0, 'aP'); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) window.__bar('link ' + fsId + ': ' + gl.getProgramInfoLog(pr)); return pr; }
+var prog = program('fs'), progBg = program('fsbg');
+var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+function locs(pr, names) { var o = {}; names.forEach(function (n) { o[n] = gl.getUniformLocation(pr, n); }); return o; }
+var U = locs(prog, ['uRes','uTime','uVig','uTH','uDepth','uBack','uIcon','uBgMid','uBgEdge','uColA','uColM','uColB','uCount','uB']);
+var UB = locs(progBg, ['uRes','uTime','uVig','uBgMid','uBgEdge']);
+var MAXP = 48, BUF = new Float32Array(MAXP * 4), TBUF = new Float32Array(MAXP * 4);
+
+/* ---------------- size & quality ---------------- */
+var W = 1, H = 1, ASP = 1, scale = QUALITY[1].scale, cap = QUALITY[1].cap, qualityLocked = false, degradeSteps = 0;
+function resize() {
+  var cw = window.innerWidth || 1, ch = window.innerHeight || 1;
+  var s = Math.min(scale * Math.min(window.devicePixelRatio || 1, 1.5), Math.sqrt(3.2e6 / (cw * ch)));
+  W = Math.max(2, Math.round(cw * s)); H = Math.max(2, Math.round(ch * s));
+  canvas.width = W; canvas.height = H; ASP = cw / ch;
+  gl.viewport(0, 0, W, H);
+}
+
+/* ---------------- bubbles ---------------- */
+// Units: screen height = 1, origin at the centre, y up. Two layers: the back one is smaller, darker and slower.
+var bubbles = [], simTime = 0;
+function makeBubbles() {
+  rng = mulberry(20260924);
+  var n = clamp(Math.round(P.numero), 4, MAXP), k = P.dimensione / 100;
+  bubbles = [];
+  for (var i = 0; i < n; i++) {
+    var back = i % 3 === 2;                              // a third of them live behind
+    var r = (back ? 0.02 + 0.035 * rng() : 0.035 + 0.11 * Math.pow(rng(), 1.4)) * k;
+    var a = rng() * 6.283;
+    bubbles.push({ x: (rng() - 0.5) * (ASP + 0.3), y: (rng() - 0.5) * 1.3, r: r, back: back,
+      vx: 0, vy: 0, dir: a, turn: (rng() - 0.5) * 0.25,
+      hue: back ? 0.45 + rng() * 0.55 : rng() < 0.2 ? 0.7 + rng() * 0.3 : rng() * 0.2,   // most violet on top, some all-warm
+      w: 0.25 + rng() * 0.35, ph: rng() * 6.283, sp: 0.6 + rng() * 0.8 });
+  }
+}
+// slow flow the bubbles ride on: the curl of a stream function, so it is divergence-free and never piles
+// bubbles up in one spot. Four waves with incommensurate frequencies, so it never repeats.
+var WAVES = [[1.3, 0.7, 0.071, 0.0, 0.55], [-0.6, 1.9, 0.053, 1.7, 0.40], [2.3, -1.1, 0.089, 3.1, 0.25], [0.4, 2.9, 0.113, 4.6, 0.18]];
+function flow(x, y, t) {
+  var vx = 0, vy = 0;
+  for (var i = 0; i < 4; i++) {
+    var w = WAVES[i], c = Math.cos(w[0] * x + w[1] * y + w[2] * t + w[3]) * w[4];
+    vx += w[1] * c; vy -= w[0] * c;            // v = (dpsi/dy, -dpsi/dx) with psi = sum a*sin(k.x + wt)
+  }
+  return [vx, vy];
+}
+
+/* ---------------- pointer (off by default) ---------------- */
+var ptr = { x: 0, y: 0, vx: 0, vy: 0, has: false, last: -1e9, str: 0, tl: 0 };
+var wallClock = 0;
+function onMove(e) {
+  var nx = (e.clientX / (window.innerWidth || 1) - 0.5) * ASP, ny = 0.5 - e.clientY / (window.innerHeight || 1);
+  if (ptr.has) { var dt = Math.max(1 / 240, wallClock - ptr.tl);
+    ptr.vx += (clamp((nx - ptr.x) / dt, -4, 4) - ptr.vx) * 0.5; ptr.vy += (clamp((ny - ptr.y) / dt, -4, 4) - ptr.vy) * 0.5; }
+  ptr.x = nx; ptr.y = ny; ptr.has = true; ptr.last = wallClock; ptr.tl = wallClock;
+}
+document.addEventListener('mousemove', onMove, { passive: true });
+document.addEventListener('pointermove', onMove, { passive: true });
+document.addEventListener('pointerdown', onMove, { passive: true });
+
+/* ---------------- simulation (fixed 1/120 s substeps) ---------------- */
+function simStep(dt) {
+  simTime += dt;
+  var spd = P.velocita / 100, t = simTime, i, b;
+  var want = ptr.has && (wallClock - ptr.last) < 1.5 ? 1 : 0;
+  ptr.str += (want - ptr.str) * (1 - Math.exp(-(want ? 8 : 2.5) * dt));
+  ptr.vx *= Math.exp(-3 * dt); ptr.vy *= Math.exp(-3 * dt);
+  var mode = P.modo | 0, force = P.forza / 100 * ptr.str, rad = P.raggio / 100 * ASP;
+  var mx = ASP / 2, my = 0.5;
+  for (i = 0; i < bubbles.length; i++) {
+    b = bubbles[i];
+    var layerK = b.back ? 0.55 : 1.0;
+    b.dir += b.turn * dt * (0.5 + 0.5 * Math.sin(t * 0.05 + b.ph));
+    var f = flow(b.x, b.y, t + b.ph * 3);
+    var base = 0.045 * spd * layerK * b.sp;
+    var tx = (f[0] * 0.7 + Math.cos(b.dir) * 0.6) * base, ty = (f[1] * 0.7 + Math.sin(b.dir) * 0.6) * base;
+    var grip = 0;                                          // how firmly the cursor holds this bubble right now
+    if (mode > 0 && force > 0.001 && !b.back) {
+      var dx = b.x - ptr.x, dy = b.y - ptr.y, d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
+      var fall = Math.pow(Math.max(0, 1 - d / (rad + b.r)), 2) * force;
+      if (mode === 1) { tx += (dx / d * 0.45 + ptr.vx * 0.6) * fall; ty += (dy / d * 0.45 + ptr.vy * 0.6) * fall; }
+      else if (mode === 2) { tx -= dx / d * 0.32 * fall; ty -= dy / d * 0.32 * fall; }
+      grip = Math.min(1, fall * 2.5);
+    }
+    var k = 1 - Math.exp(-(0.9 + 4.5 * grip) * dt);    // lazy on its own, quick under the cursor, then glides back
+    b.vx += (tx - b.vx) * k; b.vy += (ty - b.vy) * k;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    // wrap around well outside the frame, so they leave and come back from the other side unseen
+    var m = b.r * 1.6 + 0.05;
+    if (b.x > mx + m) b.x -= 2 * (mx + m); else if (b.x < -mx - m) b.x += 2 * (mx + m);
+    if (b.y > my + m) b.y -= 2 * (my + m); else if (b.y < -my - m) b.y += 2 * (my + m);
+  }
+}
+
+/* ---------------- render (tile binning) ---------------- */
+var count = 0, TX = 8, TY = 6, PB = new Float32Array(MAXP * 4), tilesDrawn = 0, avgPerTile = 0;
+function thresholdFor() { return 0.34 - 0.22 * P.fusione / 100; }           // lower threshold = merge from farther
+function build() {
+  var TH = thresholdFor(), VR = Math.sqrt(1 - Math.pow(TH, 1 / 3)); count = 0;
+  for (var i = 0; i < bubbles.length && count < MAXP; i++) {
+    var b = bubbles[i];
+    if (b.back && P.profondita <= 0) continue;
+    var br = 1 + 0.03 * Math.sin(simTime * b.w + b.ph);                  // barely breathing
+    var R = b.r * br / VR;
+    BUF[count * 4] = b.x; BUF[count * 4 + 1] = b.y; BUF[count * 4 + 2] = b.back ? -R : R; BUF[count * 4 + 3] = b.hue;
+    PB[count * 4] = (b.x - R) * H + W / 2; PB[count * 4 + 1] = (b.y - R) * H + H / 2;
+    PB[count * 4 + 2] = (b.x + R) * H + W / 2; PB[count * 4 + 3] = (b.y + R) * H + H / 2;
+    count++;
+  }
+}
+function render() {
+  build();
+  var pal = P.palette | 0, cols = pal < PALETTES.length ? PALETTES[pal] : [P.coloreA, P.coloreB, P.coloreSfondo];
+  var A = hexToRgb(cols[0]), B = hexToRgb(cols[1]), bg = hexToRgb(cols[2]);
+  var M = mixRgb(A, B, 0.5); M = [Math.min(1, M[0] * 1.02), M[1] * 0.85, Math.min(1, M[2] * 0.95)];
+  var edge = [bg[0] * 0.42, bg[1] * 0.3, bg[2] * 0.48], vig = 0.35 + 1.3 * P.vignetta / 100;
+  gl.disable(gl.SCISSOR_TEST);
+  gl.useProgram(progBg);
+  gl.uniform2f(UB.uRes, W, H); gl.uniform1f(UB.uTime, simTime); gl.uniform1f(UB.uVig, vig);
+  gl.uniform3f(UB.uBgMid, bg[0], bg[1], bg[2]); gl.uniform3f(UB.uBgEdge, edge[0], edge[1], edge[2]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.useProgram(prog);
+  gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uTime, simTime); gl.uniform1f(U.uVig, vig);
+  gl.uniform1f(U.uTH, thresholdFor()); gl.uniform1f(U.uDepth, 1.15);
+  gl.uniform1f(U.uBack, P.profondita / 100); gl.uniform1f(U.uIcon, P.zonaIcone / 100);
+  gl.uniform3f(U.uBgMid, bg[0], bg[1], bg[2]); gl.uniform3f(U.uBgEdge, edge[0], edge[1], edge[2]);
+  gl.uniform3f(U.uColA, A[0], A[1], A[2]); gl.uniform3f(U.uColM, M[0], M[1], M[2]); gl.uniform3f(U.uColB, B[0], B[1], B[2]);
+  gl.enable(gl.SCISSOR_TEST);
+  tilesDrawn = 0; var sumN = 0;
+  for (var ty = 0; ty < TY; ty++) for (var tx = 0; tx < TX; tx++) {
+    var ax = Math.floor(W * tx / TX), bx = Math.floor(W * (tx + 1) / TX);
+    var ay = Math.floor(H * ty / TY), by = Math.floor(H * (ty + 1) / TY);
+    var n = 0;
+    for (var i = 0; i < count; i++) {
+      var k = i * 4;
+      if (PB[k] > bx || PB[k + 2] < ax || PB[k + 1] > by || PB[k + 3] < ay) continue;
+      TBUF[n * 4] = BUF[k]; TBUF[n * 4 + 1] = BUF[k + 1]; TBUF[n * 4 + 2] = BUF[k + 2]; TBUF[n * 4 + 3] = BUF[k + 3]; n++;
+    }
+    if (!n) continue;
+    gl.scissor(ax, ay, bx - ax, by - ay);
+    gl.uniform1i(U.uCount, n); gl.uniform4fv(U.uB, TBUF);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    tilesDrawn++; sumN += n;
+  }
+  avgPerTile = tilesDrawn ? sumN / tilesDrawn : 0;
+}
+
+var acc = 0;
+function update(dt) {
+  wallClock += dt; acc += dt;
+  while (acc >= 1 / 120) { simStep(1 / 120); acc -= 1 / 120; }
+}
+
+/* ---------------- frame loop, pause, auto-degrade ---------------- */
+var running = true, raf = 0, lastT = 0, lastDraw = 0, fpsN = 0, fpsT0 = 0, fps = 0, frameMs = 0, pausedByLively = false;
+function frame(now) {
+  raf = 0; if (!running) return;
+  raf = requestAnimationFrame(frame);
+  if (lastDraw && now - lastDraw < 1000 / cap - 3) return;
+  var dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 1 / 60; lastT = now; lastDraw = now;
+  var t0 = performance.now(); update(dt); render(); frameMs = frameMs * 0.9 + (performance.now() - t0) * 0.1;
+  fpsN++;
+  if (!fpsT0) fpsT0 = now;
+  if (now - fpsT0 > 2000) {
+    fps = fpsN * 1000 / (now - fpsT0); fpsN = 0; fpsT0 = now;
+    if (!qualityLocked && !window.__noDegrade && fps < cap * 0.72 && degradeSteps < 5) {
+      degradeSteps++;
+      if (scale > 0.5) { scale *= 0.85; resize(); } else if (cap > 30) cap = 30;
+    }
+  }
+}
+function start() { if (!running) { running = true; lastT = 0; lastDraw = 0; fpsT0 = 0; fpsN = 0; } if (!raf) raf = requestAnimationFrame(frame); }
+function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
+document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (!pausedByLively) start(); });
+
+/* ---------------- Lively bridge ---------------- */
+var propsSeen = 0, unknownProps = [], bootAt = performance.now();
+function applyQuality(level) { var q = QUALITY[clamp(level | 0, 0, 2)]; scale = q.scale; cap = q.cap; degradeSteps = 0; resize(); }
+window.livelyPropertyListener = function (name, val) {
+  propsSeen++;
+  if (!(name in P)) { if (unknownProps.indexOf(name) < 0 && name.indexOf('label') !== 0) unknownProps.push(name); return; }
+  if (/^colore/.test(name)) val = normColor(val);
+  if (typeof P[name] === 'number') val = Number(val);
+  if (typeof P[name] === 'boolean') val = val === true || val === 'true' || val === 1;
+  P[name] = val;
+  if (name === 'numero' || name === 'dimensione') makeBubbles();
+  else if (name === 'qualita') {
+    // Lively replays every saved property on load: the default value on load must not lock the auto-downgrade
+    if (val !== 1 || performance.now() - bootAt > 1500) qualityLocked = true;
+    applyQuality(val);
+  }
+  else if (name === 'diagnostica') diagEl.style.display = val ? 'block' : 'none';
+};
+window.livelyWallpaperPlaybackChanged = function (d) {
+  var s = d; try { if (typeof d === 'string') s = JSON.parse(d); } catch (e) { s = null; }
+  if (s && s.IsPaused) { pausedByLively = true; stop(); } else { pausedByLively = false; start(); }
+};
+
+/* ---------------- diagnostics ---------------- */
+var diagEl = document.getElementById('diag');
+var renderer = ''; try { var ext = gl.getExtension('WEBGL_debug_renderer_info'); renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (e) {}
+setInterval(function () {
+  if (!P.diagnostica) return;
+  diagEl.textContent =
+    'Bubble Drift  ' + (running ? 'running' : 'PAUSED') + '\n' +
+    'fps: ' + fps.toFixed(1) + ' / cap ' + cap + '   frame ' + frameMs.toFixed(2) + ' ms\n' +
+    'render: ' + W + 'x' + H + '  scale ' + scale.toFixed(2) + (qualityLocked ? ' (user)' : ' (auto, -' + degradeSteps + ')') + '\n' +
+    'bubbles: ' + count + '  tiles: ' + tilesDrawn + ' x ' + avgPerTile.toFixed(1) + '\n' +
+    'mouse: ' + ((P.modo | 0) === 0 ? 'off' : ptr.has ? (ptr.str > 0.05 ? 'active' : 'idle') : 'NEVER ARRIVED (Lively > Settings > Input: Mouse)') + '\n' +
+    'properties received: ' + propsSeen + (unknownProps.length ? '  unknown: ' + unknownProps.join(',') : '') + '\n' +
+    'gpu: ' + String(renderer).slice(0, 60) + '\n' +
+    'errors: ' + (window.__errors.length ? window.__errors[window.__errors.length - 1] : 'none');
+}, 250);
+
+/* ---------------- boot ---------------- */
+window.addEventListener('resize', resize);
+resize(); makeBubbles();
+for (var w = 0; w < 600; w++) simStep(1 / 120);
+var q = window.__livelyQueue;
+Object.keys(q.props).forEach(function (k) { window.livelyPropertyListener(k, q.props[k]); });
+if (q.play) window.livelyWallpaperPlaybackChanged(q.play);
+if (!pausedByLively) start();
+
+/* ---------------- fixed-step hook for verification ---------------- */
+window.__scene = {
+  stop: stop, start: start,
+  step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+  advance: function (dt, n) { for (var i = 0; i < n; i++) update(dt); },
+  pointer: function (cx, cy) { onMove({ clientX: cx, clientY: cy }); },
+  state: function () { return { bubbles: count, scale: scale, cap: cap, fps: fps, tiles: tilesDrawn,
+    xy: bubbles.map(function (b) { return [+b.x.toFixed(2), +b.y.toFixed(2)]; }) }; },
+  props: P
+};
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame Tunnel</title>
+<script>
+/* Error bar: registered before anything else so a fatal error stays visible. */
+window.__errors = [];
+window.addEventListener('error', function (e) {
+  window.__errors.push(e.message || String(e));
+  var b = document.getElementById('errbar');
+  if (!b) { b = document.createElement('div'); b.id = 'errbar'; (document.body || document.documentElement).appendChild(b); }
+  b.textContent = 'JS error: ' + window.__errors[window.__errors.length - 1];
+});
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05060d; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #diag { position: fixed; top: 16px; right: 16px; z-index: 5; display: none;
+    font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #cfe; white-space: pre;
+    background: rgba(0,0,0,.62); padding: 10px 12px; border-radius: 6px; pointer-events: none; }
+  #errbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; background: #b3122e; color: #fff;
+    font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="diag"></div>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- parameters (keys match LivelyProperties.json) ---------- */
+  var P = {
+    velocita: 35, direzione: 0, numero: 36, profondita: 45, sfasamento: 0,
+    sagoma: 0, punte: 6, rientro: 45, forma: 0, angoli: 4, torsione: 0, rotazione: 0, spessore: 2.5, stile: 0, prospettiva: 45,
+    palette: 1, sfondo: '#05060d', coloreA: '#3d5afe', coloreB: '#00e5ff', ritmo: 6, nebbia: 70, bagliore: 40,
+    segui: true, intensita: 100, morbidezza: 30, curva: 30, attesa: 6,
+    pulsazione: 20, zonaIcone: 40, diagnostica: false
+  };
+
+  var PALETTES = [
+    null,                                          // Custom
+    ['#05060d', '#3d5afe', '#00e5ff'],             // Midnight
+    ['#0d0605', '#ff5a1f', '#ffc24b'],             // Ember
+    ['#03100e', '#2fd6a3', '#3a7bd5'],             // Lagoon
+    ['#070707', '#e8e8e8', '#4a4a4a'],             // Mono
+    ['#0b0418', '#ff3fa4', '#7b5cff'],             // Synthwave
+    ['#0a0a0f', '#f2e9d8', '#c2410c']              // Bauhaus
+  ];
+
+  /* ---------- canvas ---------- */
+  var cv = document.getElementById('c');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (!vp.init) { vp.x = W / 2; vp.y = H / 2; vp.init = true; }
+  }
+
+  /* ---------- color helpers ---------- */
+  function normHex(v) {
+    if (typeof v !== 'string') return null;
+    var s = v.trim();
+    if (s[0] !== '#') s = '#' + s;
+    if (s.length === 9) s = '#' + s.slice(3);           // #AARRGGBB -> #RRGGBB
+    if (s.length === 4) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : null;
+  }
+  function rgb(h) { var n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function css(c, a) {
+    return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + (a == null ? 1 : a.toFixed(3)) + ')';
+  }
+  var COL = { bg: rgb('#05060d'), a: rgb('#3d5afe'), b: rgb('#00e5ff') };
+  function refreshColors() {
+    var pal = PALETTES[P.palette | 0];
+    COL.bg = rgb(pal ? pal[0] : P.sfondo);
+    COL.a = rgb(pal ? pal[1] : P.coloreA);
+    COL.b = rgb(pal ? pal[2] : P.coloreB);
+    document.body.style.background = css(COL.bg);
+  }
+
+  function hash(i) { var x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function smooth(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+
+  /* ---------- state ---------- */
+  var vp = { x: 0, y: 0, vx: 0, vy: 0, init: false };     // vanishing point (spring)
+  var ptr = { x: 0, y: 0, has: false, last: -1e9 };
+  var HIST = 120, hist = [], histHead = 0;                 // vanishing point history, 1/60 s per sample
+  for (var i = 0; i < HIST; i++) hist.push({ x: 0, y: 0 });
+  var cam = 0, time = 0, accHist = 0;
+  var stats = { props: 0, frames: 0, fps: 0, paused: false };
+
+  function onMove(e) {
+    ptr.x = e.clientX; ptr.y = e.clientY; ptr.has = true; ptr.last = time;
+  }
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.addEventListener('pointermove', onMove, { passive: true });
+  document.addEventListener('pointerdown', onMove, { passive: true });
+
+  /* ---------- simulation ---------- */
+  function target() {
+    var cx = W / 2, cy = H / 2, k = P.intensita / 100;
+    var idle = !P.segui || !ptr.has || (time - ptr.last) > P.attesa;
+    if (!idle) return [cx + (ptr.x - cx) * k, cy + (ptr.y - cy) * k];
+    // slow wander, three non-multiple frequencies, biased away from the icon corner
+    var wx = Math.sin(time * 0.071) * 0.6 + Math.sin(time * 0.173 + 1.3) * 0.4;
+    var wy = Math.sin(time * 0.059 + 2.1) * 0.6 + Math.sin(time * 0.131) * 0.4;
+    return [cx + wx * W * 0.22 * (0.4 + k * 0.6) + W * 0.04, cy + wy * H * 0.2 * (0.4 + k * 0.6) + H * 0.03];
+  }
+
+  function update(dt) {
+    var pulse = 1 + (P.pulsazione / 100) * 0.75 * Math.sin(time * 0.83) * (0.6 + 0.4 * Math.sin(time * 0.29));
+    var speed = (0.05 + Math.pow(P.velocita / 100, 1.6) * 3.2) * pulse;
+    cam += (P.direzione == 1 ? -1 : 1) * speed * dt;
+    time += dt;
+
+    // damped spring: 0.6-1.6 s settle with a small overshoot
+    var t = target();
+    var w = 9.5 - (P.morbidezza / 100) * 7.5, z = 0.62;
+    vp.vx += (w * w * (t[0] - vp.x) - 2 * z * w * vp.vx) * dt;
+    vp.vy += (w * w * (t[1] - vp.y) - 2 * z * w * vp.vy) * dt;
+    vp.x += vp.vx * dt; vp.y += vp.vy * dt;
+
+    accHist += dt;
+    while (accHist >= 1 / 60) {
+      accHist -= 1 / 60;
+      histHead = (histHead + 1) % HIST;
+      hist[histHead].x = vp.x; hist[histHead].y = vp.y;
+    }
+  }
+  function vpAt(lagFrames) {
+    var f = Math.min(HIST - 2, Math.max(0, lagFrames));
+    var i0 = Math.floor(f), fr = f - i0;
+    var a = hist[(histHead - i0 + HIST * 2) % HIST], b = hist[(histHead - i0 - 1 + HIST * 2) % HIST];
+    return [a.x + (b.x - a.x) * fr, a.y + (b.y - a.y) * fr];
+  }
+
+  /* ---------- rendering ---------- */
+  function shape() {
+    switch (P.forma | 0) {
+      case 1: var m = Math.min(W, H) / 2; return [m, m];
+      case 2: return [W / 2, W / 2 / 2.6];
+      case 3: return [H / 2 / 1.5, H / 2];
+      default:
+        if ((P.sagoma | 0) !== 0) { var r = Math.sqrt(W * H) / 2; return [r, r]; }
+        return [W / 2, H / 2];
+    }
+  }
+  /* unit outline for the chosen shape, as [x,y] vertices (null = rectangle / circle drawn natively) */
+  var shapeCache = { key: '', pts: null };
+  function unitShape() {
+    var kind = P.sagoma | 0, n = Math.max(3, P.punte | 0), d = P.rientro / 100;
+    var key = kind + '|' + n + '|' + d;
+    if (shapeCache.key === key) return shapeCache.pts;
+    var pts = null, i, a;
+    if (kind === 2) {                                   // polygon
+      pts = [];
+      for (i = 0; i < n; i++) { a = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push([Math.cos(a), Math.sin(a)]); }
+    } else if (kind === 3) {                            // star
+      pts = []; var inner = 1 - d * 0.85;
+      for (i = 0; i < n * 2; i++) {
+        a = -Math.PI / 2 + i * Math.PI / n; var rr = i % 2 ? inner : 1;
+        pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+      }
+    } else if (kind === 4) {                            // flower: rounded petals with notches between them
+      pts = []; var m = Math.max(72, n * 16), depth = 0.15 + d * 0.65;
+      for (i = 0; i < m; i++) {
+        a = -Math.PI / 2 + i * 2 * Math.PI / m;
+        var rf = 1 - depth + depth * Math.abs(Math.cos(n * (a + Math.PI / 2) / 2));
+        pts.push([Math.cos(a) * rf, Math.sin(a) * rf]);
+      }
+    }
+    shapeCache.key = key; shapeCache.pts = pts;
+    return pts;
+  }
+  function rectPath(cx, cy, hw, hh, ang, rad) {
+    var c = Math.cos(ang), s = Math.sin(ang);
+    ctx.setTransform(DPR * c, DPR * s, -DPR * s, DPR * c, DPR * cx, DPR * cy);
+    var kind = P.sagoma | 0;
+    if (kind === 1) { ctx.ellipse(0, 0, hw, hh, 0, 0, Math.PI * 2); return; }
+    var pts = kind === 0 ? null : unitShape();
+    if (pts) {
+      var L = pts.length, k, p0, p1, p2;
+      if (kind === 4 || rad < 0.5) {                     // flower is already smooth; sharp polygons
+        ctx.moveTo(pts[0][0] * hw, pts[0][1] * hh);
+        for (k = 1; k < L; k++) ctx.lineTo(pts[k][0] * hw, pts[k][1] * hh);
+      } else {                                          // rounded corners through each vertex
+        p0 = pts[L - 1]; p1 = pts[0];
+        ctx.moveTo((p0[0] + p1[0]) / 2 * hw, (p0[1] + p1[1]) / 2 * hh);
+        for (k = 0; k < L; k++) {
+          p1 = pts[k]; p2 = pts[(k + 1) % L];
+          ctx.arcTo(p1[0] * hw, p1[1] * hh, (p1[0] + p2[0]) / 2 * hw, (p1[1] + p2[1]) / 2 * hh, rad);
+        }
+      }
+      ctx.closePath(); return;
+    }
+    var r = Math.min(rad, hw, hh);
+    ctx.moveTo(-hw + r, -hh);
+    ctx.arcTo(hw, -hh, hw, hh, r); ctx.arcTo(hw, hh, -hw, hh, r);
+    ctx.arcTo(-hw, hh, -hw, -hh, r); ctx.arcTo(-hw, -hh, hw, -hh, r);
+    ctx.closePath();
+  }
+  function colorOf(id) {
+    var period = Math.max(1, P.ritmo | 0) * 2;
+    var k = ((id % period) + period) % period / period;          // 0..1
+    var tri = 1 - Math.abs(2 * k - 1);
+    return mix(COL.a, COL.b, tri);
+  }
+  function bandColor(id) {
+    return ((id % 2) + 2) % 2 === 0 ? colorOf(id) : mix(COL.bg, COL.a, 0.08);
+  }
+
+  function render() {
+    var zNear = 0.12;
+    var zFar = 6 + (P.profondita / 100) * 30;
+    var n = Math.max(4, P.numero | 0);
+    var D = (zFar - 1) / n;                       // world spacing between frames
+    var sz = shape();
+    var persp = 0.35 + (P.prospettiva / 100) * 1.3;   // depth falloff exponent
+    var lagMax = (P.curva / 100) * 70;            // frames of delay for the nearest frame
+    var style = P.stile | 0;
+    var fog = P.nebbia / 100, glow = P.bagliore / 100;
+    var lw = P.spessore;
+    var twist = P.torsione / 100, spin = P.rotazione / 100;
+    var jit = P.sfasamento / 100;
+    var cx = W / 2, cy = H / 2;
+    var fMax = 1 - Math.pow(1 / zFar, persp * 0.9);
+
+    var first = Math.floor((cam + zNear) / D) - 1, last = Math.ceil((cam + zFar) / D) + 1;
+    var items = [];
+    for (var id = first; id <= last; id++) {
+      var zz = id * D - cam + (hash(id) - 0.5) * D * 0.9 * jit;
+      if (zz < zNear || zz > zFar) continue;
+      items.push([id, zz]);
+    }
+    items.sort(function (a, b) { return a[1] - b[1]; });      // nearest first
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // background: in band mode, the colour of the frame that just left
+    var base = (style !== 0 && items.length) ? bandColor(items[0][0] - 1) : COL.bg;
+    ctx.fillStyle = css(base);
+    ctx.fillRect(0, 0, W, H);
+
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j], id2 = it[0], z = it[1];
+      var t = (z - zNear) / (zFar - zNear);                    // 0 near .. 1 far
+      var s = Math.pow(1 / z, persp);
+      var f = (1 - Math.pow(1 / z, persp * 0.9)) / fMax;       // 0 at z=1, 1 at the far end (on the cursor)
+      var o = vpAt(lagMax * Math.max(0, 1 - t));
+      var px = cx + (o[0] - cx) * f, py = cy + (o[1] - cy) * f;
+      var ang = twist * 0.45 * z + spin * time * 0.35;
+      var hw = sz[0] * s, hh = sz[1] * s;
+      if (hw < 0.6) continue;
+      var rad = Math.min(hw, hh) * (P.angoli / 100) * ((P.sagoma | 0) >= 2 ? 0.35 : 1);
+      var fadeFar = smooth(1, 0.82, t);                        // new frames appear out of the fog
+      var fogK = 1 - (1 - fog * Math.pow(t, 0.85)) * fadeFar;  // 0 = full colour, 1 = background
+
+      if (style !== 0) {
+        ctx.beginPath(); rectPath(px, py, hw, hh, ang, rad);
+        ctx.fillStyle = css(mix(bandColor(id2), COL.bg, fogK));
+        ctx.fill();
+      }
+      if (style !== 1) {
+        var col = mix(colorOf(id2), COL.bg, fogK);
+        var w = lw * Math.pow(s, 0.55);
+        ctx.beginPath(); rectPath(px, py, hw, hh, ang, rad);
+        if (glow > 0) {
+          ctx.lineWidth = w * (3 + glow * 5);
+          ctx.strokeStyle = css(col, 0.16 * glow * (1 - fogK));
+          ctx.stroke();
+        }
+        ctx.lineWidth = w;
+        ctx.strokeStyle = css(col, 1);
+        ctx.stroke();
+      }
+    }
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // icon area: darkened top-left corner
+    var zi = P.zonaIcone / 100;
+    if (zi > 0) {
+      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(W, H) * 0.45);
+      g.addColorStop(0, css(COL.bg, 0.9 * zi));
+      g.addColorStop(0.55, css(COL.bg, 0.45 * zi));
+      g.addColorStop(1, css(COL.bg, 0));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    // soft vignette keeps the edges calm
+    var v = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.35, cx, cy, Math.hypot(W, H) * 0.62);
+    v.addColorStop(0, css(COL.bg, 0)); v.addColorStop(1, css(COL.bg, 0.55));
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  }
+
+  /* ---------- loop ---------- */
+  var raf = 0, lastT = 0, running = false, acc = 0, fpsT = 0, fpsN = 0;
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    var dt = Math.min(0.1, (now - lastT) / 1000 || 0); lastT = now;
+    acc += dt;
+    while (acc >= 1 / 120) { update(1 / 120); acc -= 1 / 120; }
+    render();
+    fpsN++; if (now - fpsT > 1000) { stats.fps = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; diag(); }
+  }
+  function start() { if (running) return; running = true; lastT = performance.now(); raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+
+  /* ---------- diagnostics ---------- */
+  var diagEl = document.getElementById('diag');
+  function diag() {
+    if (!P.diagnostica) { diagEl.style.display = 'none'; return; }
+    diagEl.style.display = 'block';
+    diagEl.textContent =
+      'fps: ' + stats.fps + '   size: ' + W + 'x' + H + ' @' + DPR + '\n' +
+      'properties received: ' + stats.props + '\n' +
+      'cursor: ' + (ptr.has ? Math.round(ptr.x) + ',' + Math.round(ptr.y) + (time - ptr.last > P.attesa ? ' (idle)' : '') : 'NEVER ARRIVED') + '\n' +
+      'vanishing point: ' + Math.round(vp.x) + ',' + Math.round(vp.y) + '\n' +
+      'paused: ' + stats.paused + '\n' +
+      'errors: ' + (window.__errors.length ? window.__errors.join(' | ') : 'none');
+  }
+
+  /* ---------- Lively API ---------- */
+  window.livelyPropertyListener = function (name, val) {
+    stats.props++;
+    if (!(name in P)) return;
+    if (typeof P[name] === 'string') { var h = normHex(val); if (h) P[name] = h; }
+    else if (typeof P[name] === 'boolean') P[name] = !!val;
+    else P[name] = +val;
+    refreshColors();
+    diag();
+  };
+  window.livelyWallpaperPlaybackChanged = function (d) {
+    var s = typeof d === 'string' ? JSON.parse(d) : d;
+    stats.paused = !!(s && s.IsPaused);
+    if (stats.paused) stop(); else start();
+  };
+
+  /* fixed-step hook for verification and preview capture */
+  window.__scene = {
+    stop: stop, start: start,
+    step: function (dt, n) { for (var i = 0; i < n; i++) update(dt); render(); },
+    pointer: function (x, y) { ptr.x = x; ptr.y = y; ptr.has = true; ptr.last = time; },
+    state: function () { return { vp: [vp.x, vp.y], cam: cam, time: time, P: P }; },
+    params: P, palettes: PALETTES
+  };
+
+  window.addEventListener('resize', resize);
+  resize(); refreshColors();
+  for (var k = 0; k < HIST; k++) { hist[k].x = vp.x; hist[k].y = vp.y; }
+  start();
+})();
+</script>
+</body>
+</html>

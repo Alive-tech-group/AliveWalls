@@ -1,0 +1,55 @@
+{
+  "lblAspetto": { "type": "label", "value": "Look" },
+
+  "preset": {
+    "type": "dropdown", "value": 0,
+    "items": [ "Boreal green", "Solar red", "Ice", "Night violet", "Amber" ],
+    "text": "Color",
+    "help": "Changes the four curtain colors and the sky color together."
+  },
+  "forma": {
+    "type": "dropdown", "value": 0,
+    "items": [ "Soft", "Sharp folds", "Long waves", "Restless" ],
+    "text": "Curve shape",
+    "help": "Soft gives rounded humps. Sharp folds has pointed crests and wide valleys, like a curtain folding over itself. Long waves is one or two big curves across the screen, the most restful. Restless has many close ripples."
+  },
+  "intensita": {
+    "type": "slider", "value": 82, "min": 0, "max": 200, "step": 1,
+    "text": "Intensity",
+    "help": "How bright the aurora is. Above 130 it starts competing with open windows."
+  },
+  "altezza": {
+    "type": "slider", "value": 40, "min": 5, "max": 80, "step": 1,
+    "text": "Height",
+    "help": "Where the base of the curtain sits, as a percentage of the screen height. Higher leaves more black at the bottom, useful with a light taskbar."
+  },
+
+  "lblMoto": { "type": "label", "value": "Motion" },
+
+  "velocita": {
+    "type": "slider", "value": 55, "min": 0, "max": 150, "step": 1,
+    "text": "Speed",
+    "help": "Drives all motion: sway, shape change and drift. At zero the aurora stops completely."
+  },
+
+  "lblMouse": { "type": "label", "value": "Mouse" },
+
+  "attivo": {
+    "type": "checkbox", "value": true,
+    "text": "React to the mouse",
+    "help": "Untick to keep only the background motion. Needs Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "alzata": {
+    "type": "slider", "value": 55, "min": 0, "max": 150, "step": 1,
+    "text": "Lift",
+    "help": "How far the curtain rises where you point. It settles back on its own with a damped spring."
+  },
+
+  "lblDiag": { "type": "label", "value": "Troubleshooting" },
+
+  "diagnostica": {
+    "type": "checkbox", "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows a small box with what the wallpaper is receiving from Lively (settings, pause, mouse) and any errors."
+  }
+}

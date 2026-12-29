@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Platforms>x64;AnyCPU</Platforms>
+    <RootNamespace>AliveWall.Core</RootNamespace>
+    <AssemblyName>AliveWall.Core</AssemblyName>
+    <Version>1.0.1</Version>
+    <Product>AliveWall</Product>
+    <Authors>Mas_7er (Alive Tech Group)</Authors>
+    <Company>Alive Tech Group</Company>
+    <Copyright>Copyright © 2026 Alive Tech Group</Copyright>
+    <PackageProjectUrl>https://github.com/Alive-tech-group/AliveWalls</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Alive-tech-group/AliveWalls</RepositoryUrl>
+    <Description>Core desktop integration and wallpaper engine library for AliveWall by Alive Tech Group.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.1" />
+  </ItemGroup>
+
+</Project>

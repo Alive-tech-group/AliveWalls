@@ -1,0 +1,189 @@
+{
+  "labelMovimento": {
+    "type": "label",
+    "value": "Position"
+  },
+  "seguiCursore": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Follow the cursor",
+    "help": "Off: the kaleidoscope stays centered on the screen. On: its center glides after the mouse pointer."
+  },
+  "inseguimento": {
+    "type": "slider",
+    "value": 45,
+    "min": 1,
+    "max": 100,
+    "step": 1,
+    "text": "Follow speed",
+    "help": "How quickly the center catches up with the cursor. Low = slow and floaty, high = tight."
+  },
+  "labelCambio": {
+    "type": "label",
+    "value": "Change on click"
+  },
+  "cambioClick": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Change pattern on click",
+    "help": "Turn off to keep the current pattern: clicks on the desktop are ignored. Change now and Auto change still work."
+  },
+  "cambioIstantaneo": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Instant change",
+    "help": "Off: every click makes the new pattern bloom out from the center. On: the pattern switches immediately."
+  },
+  "durata": {
+    "type": "slider",
+    "value": 16,
+    "min": 3,
+    "max": 60,
+    "step": 1,
+    "text": "Transition length (tenths of a second)",
+    "help": "Duration of the gradual bloom. 16 = 1.6 seconds. Ignored when Instant change is on."
+  },
+  "cambioAuto": {
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 300,
+    "step": 5,
+    "text": "Auto change every (seconds)",
+    "help": "Also change the pattern by itself after this many seconds without clicks. 0 = only on click."
+  },
+  "nuovoPattern": {
+    "type": "button",
+    "value": "New pattern",
+    "text": "Change now"
+  },
+  "labelAspetto": {
+    "type": "label",
+    "value": "Look"
+  },
+  "spicchi": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Mirror segments",
+    "items": [
+      "Random on every click",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "12",
+      "16"
+    ],
+    "help": "How many mirrored wedges make up the kaleidoscope."
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Palette",
+    "items": [
+      "Random on every click",
+      "Aurora",
+      "Ember",
+      "Ocean",
+      "Neon",
+      "Pastel",
+      "Jewel",
+      "Gold",
+      "Mono"
+    ]
+  },
+  "velocita": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Animation speed",
+    "help": "Speed of the slow rotation and of the crystal drift. 0 still moves very slowly."
+  },
+  "zoom": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Zoom",
+    "help": "Low = larger shapes, high = finer and denser pattern."
+  },
+  "dettaglio": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Line thickness",
+    "help": "Thickness of the bright crystal lines and glints."
+  },
+  "luce": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glow",
+    "help": "Strength of the bright lines and sparkles."
+  },
+  "saturazione": {
+    "type": "slider",
+    "value": 85,
+    "min": 0,
+    "max": 150,
+    "step": 1,
+    "text": "Saturation"
+  },
+  "luminosita": {
+    "type": "slider",
+    "value": 80,
+    "min": 10,
+    "max": 150,
+    "step": 1,
+    "text": "Brightness"
+  },
+  "labelDesktop": {
+    "type": "label",
+    "value": "Desktop"
+  },
+  "zonaIcone": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Darken icon area",
+    "help": "Keeps the top-left corner dark so desktop icon labels stay readable."
+  },
+  "vignetta": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Vignette"
+  },
+  "qualita": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Render quality",
+    "items": [
+      "Auto (lowers itself if the PC struggles)",
+      "High",
+      "Medium",
+      "Low"
+    ],
+    "help": "Render resolution. Choosing a value turns the automatic adjustment off."
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows a small box with fps, received mouse events and clicks. Useful if clicks do nothing."
+  }
+}

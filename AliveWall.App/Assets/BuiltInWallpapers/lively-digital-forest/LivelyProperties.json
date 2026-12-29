@@ -1,0 +1,272 @@
+{
+  "labelScene": {
+    "type": "label",
+    "value": "Scene"
+  },
+  "env": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Forest",
+      "Autumn Birches",
+      "Bamboo Grove",
+      "Winter Pines",
+      "Sakura Night"
+    ],
+    "text": "Environment",
+    "help": "Which place to show. Each one has its own trees, colours and weather."
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Match the environment",
+      "Moonlit",
+      "Aurora",
+      "Ember",
+      "Spectral",
+      "Sakura"
+    ],
+    "text": "Light palette",
+    "help": "Colour of the spirits, flowers and light effects. 'Match the environment' picks the one designed for each place."
+  },
+  "density": {
+    "type": "slider",
+    "value": 70,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Tree density",
+    "help": "How many trees fill each row, from an open glade to a thick wood."
+  },
+  "dark": {
+    "type": "slider",
+    "value": 65,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Darkness",
+    "help": "How dark the night is. The lights and spirits keep their brightness."
+  },
+  "spirits": {
+    "type": "slider",
+    "value": 12,
+    "min": 0,
+    "max": 24,
+    "step": 1,
+    "text": "Spirits",
+    "help": "Floating wireframe creatures among the trees."
+  },
+  "plants": {
+    "type": "slider",
+    "value": 10,
+    "min": 0,
+    "max": 30,
+    "step": 1,
+    "text": "Light flowers",
+    "help": "Wire flowers that grow from the grass, bloom and fade."
+  },
+  "pillars": {
+    "type": "slider",
+    "value": 5,
+    "min": 0,
+    "max": 10,
+    "step": 1,
+    "text": "Pixel columns",
+    "help": "Flickering columns of light squares on the trunks."
+  },
+  "leaves": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 200,
+    "step": 5,
+    "text": "Falling leaves"
+  },
+  "fireflies": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 120,
+    "step": 5,
+    "text": "Fireflies"
+  },
+  "glow": {
+    "type": "slider",
+    "value": 60,
+    "min": 10,
+    "max": 100,
+    "step": 1,
+    "text": "Glow intensity"
+  },
+  "speed": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Animation speed"
+  },
+  "fog": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Fog",
+    "help": "Depth haze between the rows of trees."
+  },
+  "parallax": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Parallax",
+    "help": "How much the tree layers drift and follow the cursor."
+  },
+  "iconZone": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Darken icon corner",
+    "help": "Keeps the top-left corner dark so desktop icons stay readable."
+  },
+  "contrast": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Contrast"
+  },
+  "shadows": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Shadows",
+    "help": "Cast shadows under the trees, darker foliage and a deeper vignette."
+  },
+  "labelCursor": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "mouse": {
+    "type": "checkbox",
+    "value": true,
+    "text": "React to the cursor",
+    "help": "Requires Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "mode": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Gather around the light",
+      "Scatter away"
+    ],
+    "text": "Spirits near the cursor"
+  },
+  "radius": {
+    "type": "slider",
+    "value": 16,
+    "min": 5,
+    "max": 35,
+    "step": 1,
+    "text": "Influence radius",
+    "help": "Size of the cursor's influence, as a percentage of screen width."
+  },
+  "light": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Lantern light",
+    "help": "How much the cursor lights up the forest around it."
+  },
+  "trail": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Afterglow",
+    "help": "How long the trees keep glowing after the cursor has passed."
+  },
+  "fxGlitch": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor glitch",
+    "help": "Jitter, shifted strips and data lines where the cursor light is strongest."
+  },
+  "ambient": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Ambient bursts",
+    "help": "How often the forest lights up on its own when nobody touches the mouse."
+  },
+  "labelGlitch": {
+    "type": "label",
+    "value": "Random glitches"
+  },
+  "glitch": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glitch frequency",
+    "help": "How often signal faults appear on their own somewhere in the scene. 0 turns them off."
+  },
+  "glitchSize": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glitch size",
+    "help": "How large and how far the tears, colour splits and shifted blocks reach."
+  },
+  "labelAudio": {
+    "type": "label",
+    "value": "Music"
+  },
+  "react": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Reactivity",
+    "help": "How strongly spirits and flowers respond to the audio playing on the PC."
+  },
+  "beat": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat flash",
+    "help": "Glade pulse and new flowers on each beat."
+  },
+  "labelDebug": {
+    "type": "label",
+    "value": "Troubleshooting"
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows audio, mouse, fps and errors on the wallpaper."
+  }
+}

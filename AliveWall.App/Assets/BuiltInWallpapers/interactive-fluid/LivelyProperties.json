@@ -1,0 +1,8 @@
+{
+  "particleCount": { "type": "slider", "text": "Particle Count", "min": 120, "max": 900, "value": 420, "step": 20 },
+  "flowSpeed": { "type": "slider", "text": "Flow Speed", "min": 0.3, "max": 3.0, "value": 1.2, "step": 0.1 },
+  "trailFade": { "type": "slider", "text": "Trail Length", "min": 0.02, "max": 0.25, "value": 0.06, "step": 0.01 },
+  "mouseForce": { "type": "slider", "text": "Mouse Force", "min": 0.0, "max": 3.0, "value": 1.4, "step": 0.1 },
+  "palette": { "type": "dropdown", "text": "Color Palette", "value": 0, "items": ["Electric Indigo", "Cyber Sunset", "Emerald Mist", "Custom Color"] },
+  "customColor": { "type": "color", "text": "Custom Color", "value": "#3CE0C4" }
+}

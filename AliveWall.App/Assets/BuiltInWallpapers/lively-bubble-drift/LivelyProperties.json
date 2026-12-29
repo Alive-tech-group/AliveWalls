@@ -1,0 +1,153 @@
+{
+  "labelBolle": {
+    "type": "label",
+    "value": "Bubbles"
+  },
+  "numero": {
+    "type": "slider",
+    "value": 38,
+    "min": 8,
+    "max": 48,
+    "step": 1,
+    "text": "Bubbles",
+    "help": "How many bubbles drift across the screen. A third of them float farther back."
+  },
+  "dimensione": {
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 170,
+    "step": 1,
+    "text": "Size"
+  },
+  "velocita": {
+    "type": "slider",
+    "value": 100,
+    "min": 10,
+    "max": 300,
+    "step": 1,
+    "text": "Speed",
+    "help": "How fast the bubbles drift."
+  },
+  "fusione": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Merging",
+    "help": "How eagerly nearby bubbles melt into each other. Low values keep them round and separate."
+  },
+  "profondita": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Background bubbles",
+    "help": "Visibility of the small, darker bubbles floating behind. 0 hides them."
+  },
+  "labelColori": {
+    "type": "label",
+    "value": "Colors"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Original (violet / coral)",
+      "Ocean",
+      "Sunset",
+      "Mint",
+      "Mono",
+      "Custom (use the colors below)"
+    ],
+    "text": "Palette",
+    "help": "The three color pickers only apply with Custom."
+  },
+  "coloreA": {
+    "type": "color",
+    "value": "#961EFE",
+    "text": "Bubble top color"
+  },
+  "coloreB": {
+    "type": "color",
+    "value": "#FF2E4A",
+    "text": "Bubble bottom color"
+  },
+  "coloreSfondo": {
+    "type": "color",
+    "value": "#3A10D5",
+    "text": "Background color"
+  },
+  "vignetta": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Vignette",
+    "help": "How much darker the edges of the screen are."
+  },
+  "zonaIcone": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Dim behind icons",
+    "help": "Darkens the bubbles in the top-left corner so desktop icons stay readable."
+  },
+  "labelInterazione": {
+    "type": "label",
+    "value": "Cursor"
+  },
+  "modo": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Off",
+      "Push",
+      "Attract"
+    ],
+    "text": "Cursor effect",
+    "help": "Push moves the bubbles out of the cursor's way and drags them along with it; Attract gathers them around it; Off lets them just drift. Needs Lively > Settings > Wallpaper > Input set to Mouse."
+  },
+  "forza": {
+    "type": "slider",
+    "value": 65,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Strength"
+  },
+  "raggio": {
+    "type": "slider",
+    "value": 16,
+    "min": 5,
+    "max": 40,
+    "step": 1,
+    "text": "Radius",
+    "help": "Reach of the cursor, as a percentage of the screen width."
+  },
+  "labelSistema": {
+    "type": "label",
+    "value": "System"
+  },
+  "qualita": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Eco",
+      "Balanced",
+      "Detail"
+    ],
+    "text": "Quality",
+    "help": "Eco: 30 fps at reduced resolution. Choosing a value turns off the automatic downgrade."
+  },
+  "diagnostica": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics"
+  }
+}

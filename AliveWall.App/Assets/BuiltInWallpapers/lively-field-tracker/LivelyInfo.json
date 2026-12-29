@@ -1,0 +1,26 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Field Tracker",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A computer-vision HUD over a night forest, dusk sky or particle drift: hover to inspect, click to tag and follow, drag to select, with live clock, song, system and weather readouts.",
+    "Author":  "Teodor Vasile",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio --system-nowplaying --system-information",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "hud",
+                 "tracking",
+                 "computer vision",
+                 "clock",
+                 "now playing",
+                 "system monitor",
+                 "weather",
+                 "interactive"
+             ],
+    "Version":  2,
+    "Id":  "builtin-lively-field-tracker"
+}

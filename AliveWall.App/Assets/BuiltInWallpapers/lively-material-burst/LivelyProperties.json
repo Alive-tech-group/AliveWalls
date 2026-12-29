@@ -1,0 +1,148 @@
+{
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 2,
+    "items": [
+      "Chrome & Clay",
+      "Pastel Glass",
+      "Gold & Marble",
+      "Monochrome"
+    ],
+    "text": "Materials",
+    "help": "The set of materials and the studio around them."
+  },
+  "count": {
+    "type": "slider",
+    "value": 28,
+    "min": 12,
+    "max": 40,
+    "step": 1,
+    "text": "Pieces",
+    "help": "How many shapes make up the cluster."
+  },
+  "size": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cluster size",
+    "help": "How large the cluster is on screen."
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon corner shade",
+    "help": "Darkens the top-left corner so desktop icons stay readable."
+  },
+  "labelMotion": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "spin": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Rotation",
+    "help": "How fast the cluster slowly turns."
+  },
+  "burst": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Burst strength",
+    "help": "How far the pieces fly when the cluster bursts."
+  },
+  "hang": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Float time",
+    "help": "How long the pieces hang in the air before drifting back."
+  },
+  "breath": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Idle breathing",
+    "help": "How often the cluster gently expands on its own. 0 turns it off."
+  },
+  "labelInput": {
+    "type": "label",
+    "value": "Mouse and music"
+  },
+  "cursor": {
+    "type": "slider",
+    "value": 55,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Cursor push",
+    "help": "How strongly your cursor pushes nearby pieces. Click to burst the cluster. Requires mouse input enabled in Lively settings."
+  },
+  "react": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Music reactivity",
+    "help": "How much the music speeds up the rotation."
+  },
+  "beat": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Beat pulse",
+    "help": "How strongly each beat pushes the pieces outward. 0 turns it off."
+  },
+  "labelPerf": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Auto",
+      "Low",
+      "Medium",
+      "High"
+    ],
+    "text": "Quality",
+    "help": "Auto starts at High and steps down if your PC struggles."
+  },
+  "fps": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "30 fps (saves power)",
+      "60 fps"
+    ],
+    "text": "Frame rate",
+    "help": "30 fps is plenty for slow motion and halves the work."
+  },
+  "diag": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Shows quality, mouse, audio and error information on the wallpaper."
+  }
+}

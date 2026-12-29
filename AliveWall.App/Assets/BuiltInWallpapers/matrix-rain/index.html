@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Matrix Rain</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #050A07; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const props = {
+  rainColor: '#22C55E',
+  bgColor: '#050A07',
+  speed: 1.1,
+  fontSize: 16,
+  charset: 0,
+  glow: true
+};
+
+const sets = [
+  'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789',
+  '01',
+  '0123456789ABCDEF',
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+='
+];
+
+let paused = false;
+window.livelyPropertyListener = (name, val) => {
+  if (name in props) props[name] = val;
+  if (name === 'fontSize') initColumns();
+  if (name === 'bgColor') document.body.style.background = val;
+};
+window.livelyWallpaperPlaybackChanged = (data) => {
+  try { paused = !!(typeof data === 'string' ? JSON.parse(data) : data).IsPaused; } catch {}
+};
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let cols = 0, drops = [], speeds = [];
+
+function initColumns() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const fs = Math.max(10, Number(props.fontSize || 16));
+  cols = Math.ceil(canvas.width / fs);
+  drops = new Array(cols).fill(0).map(() => Math.random() * -40);
+  speeds = new Array(cols).fill(0).map(() => 0.65 + Math.random() * 1.1);
+}
+window.addEventListener('resize', initColumns);
+initColumns();
+
+function hexToRgba(hex, a) {
+  hex = (hex || '#050A07').replace('#', '');
+  if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
+  const n = parseInt(hex, 16) || 0;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  acc += dt * Number(props.speed || 1.1);
+
+  if (!paused && acc >= 0.042) {
+    acc = 0;
+    const fs = Math.max(10, Number(props.fontSize || 16));
+    const chars = sets[Number(props.charset || 0) % sets.length];
+
+    ctx.fillStyle = hexToRgba(props.bgColor, 0.085);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.font = `600 ${fs}px Consolas, 'Courier New', monospace`;
+    for (let i = 0; i < cols; i++) {
+      const ch = chars[Math.floor(Math.random() * chars.length)];
+      const x = i * fs;
+      const y = drops[i] * fs;
+
+      if (props.glow) {
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = props.rainColor;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillStyle = Math.random() > 0.88 ? '#E8FFF0' : props.rainColor;
+      ctx.fillText(ch, x, y);
+
+      if (y > canvas.height && Math.random() > 0.965) {
+        drops[i] = Math.random() * -12;
+        speeds[i] = 0.65 + Math.random() * 1.1;
+      } else {
+        drops[i] += speeds[i];
+      }
+    }
+    ctx.shadowBlur = 0;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

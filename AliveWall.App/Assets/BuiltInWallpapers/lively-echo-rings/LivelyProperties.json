@@ -1,0 +1,193 @@
+{
+  "labelMotion": {
+    "type": "label",
+    "value": "Motion"
+  },
+  "follow": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Follow speed",
+    "help": "How quickly the rings chase the cursor."
+  },
+  "stagger": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Stagger",
+    "help": "How much the outer rings lag behind the inner ones."
+  },
+  "bounce": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Bounce",
+    "help": "Overshoot when the rings settle. 0 = no overshoot."
+  },
+  "breathing": {
+    "type": "slider",
+    "value": 40,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Breathing",
+    "help": "Slow ambient pulse of the rings at rest."
+  },
+  "idleWander": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Wander when the mouse is idle"
+  },
+  "idleDelay": {
+    "type": "slider",
+    "value": 6,
+    "min": 1,
+    "max": 60,
+    "step": 1,
+    "text": "Idle delay (s)",
+    "help": "Seconds without mouse movement before the rings start drifting on their own."
+  },
+  "labelClick": {
+    "type": "label",
+    "value": "Click"
+  },
+  "clickEffect": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Ripple",
+      "Vibrate",
+      "Zoom",
+      "Scatter",
+      "Wobble",
+      "Random"
+    ],
+    "text": "Click effect",
+    "help": "What happens when you click on an empty area of the desktop. Random picks a different one each time."
+  },
+  "clickStrength": {
+    "type": "slider",
+    "value": 60,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Effect strength"
+  },
+  "labelShape": {
+    "type": "label",
+    "value": "Rings"
+  },
+  "ringCount": {
+    "type": "slider",
+    "value": 46,
+    "min": 10,
+    "max": 80,
+    "step": 1,
+    "text": "Ring count"
+  },
+  "size": {
+    "type": "slider",
+    "value": 90,
+    "min": 30,
+    "max": 150,
+    "step": 1,
+    "text": "Size"
+  },
+  "spacing": {
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Spacing",
+    "help": "Gap between rings."
+  },
+  "coreGap": {
+    "type": "slider",
+    "value": 4,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Center gap",
+    "help": "Distance between the center disk and the first ring."
+  },
+  "glow": {
+    "type": "slider",
+    "value": 35,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Glow",
+    "help": "Soft halo around the bright inner rings."
+  },
+  "labelColors": {
+    "type": "label",
+    "value": "Colors"
+  },
+  "palette": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Custom (use the colors below)",
+      "Mono",
+      "Ocean",
+      "Ember",
+      "Mint",
+      "Violet",
+      "Neon",
+      "Sunset",
+      "Forest"
+    ],
+    "text": "Palette",
+    "help": "Presets override the color pickers below. Choose Custom to use your own colors."
+  },
+  "bgColor": {
+    "type": "color",
+    "value": "#0d0f13",
+    "text": "Background"
+  },
+  "innerColor": {
+    "type": "color",
+    "value": "#eef1f6",
+    "text": "Inner rings"
+  },
+  "outerColor": {
+    "type": "color",
+    "value": "#5d6675",
+    "text": "Outer rings"
+  },
+  "dotColor": {
+    "type": "color",
+    "value": "#ffffff",
+    "text": "Center dot"
+  },
+  "coreColor": {
+    "type": "color",
+    "value": "#13161c",
+    "text": "Center disk"
+  },
+  "labelOther": {
+    "type": "label",
+    "value": "Other"
+  },
+  "iconShade": {
+    "type": "slider",
+    "value": 45,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "text": "Icon area shade",
+    "help": "Darkens the top-left corner so desktop icons stay readable."
+  },
+  "debug": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics"
+  }
+}

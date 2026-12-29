@@ -1,0 +1,44 @@
+{
+  "labelLook": {
+    "type": "label",
+    "value": "Look"
+  },
+  "variety": {
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Azure",
+      "Ember",
+      "Aurora"
+    ],
+    "text": "Variety",
+    "help": "Changes the light and colours with a slow crossfade."
+  },
+  "feed": {
+    "type": "button",
+    "value": "Great glow",
+    "text": "Great glow",
+    "help": "Sets the whole forest floor alight."
+  },
+  "labelPerformance": {
+    "type": "label",
+    "value": "Performance"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Eco (20 fps)",
+      "Balanced (30 fps)",
+      "Detail (60 fps)"
+    ],
+    "text": "Quality",
+    "help": "Frame rate and rendering resolution. Eco is kindest to laptops. The wallpaper reloads to apply it."
+  },
+  "diagnostics": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show diagnostics",
+    "help": "Prints frame rate, resolution and errors on the wallpaper, for troubleshooting."
+  }
+}

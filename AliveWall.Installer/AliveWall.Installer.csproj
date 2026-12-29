@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\AliveWall.App\Assets\AliveWall.ico</ApplicationIcon>
+    <Platforms>x64;AnyCPU</Platforms>
+    <RootNamespace>AliveWall.Installer</RootNamespace>
+    <AssemblyName>AliveWall-Setup</AssemblyName>
+    <Version>1.0.1</Version>
+    <Product>AliveWall Setup</Product>
+    <Authors>Mas_7er (Alive Tech Group)</Authors>
+    <Company>Alive Tech Group</Company>
+    <Copyright>Copyright © 2026 Alive Tech Group</Copyright>
+    <Description>Windows 11 Fluent installer and uninstaller for AliveWall by Alive Tech Group.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <PackageReference Include="WPF-UI" Version="3.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\AliveWall.App\Assets\AliveWall.png" Link="Assets\AliveWall.png" />
+    <EmbeddedResource Include="Payload\AliveWallPayload.zip" Condition="Exists('Payload\AliveWallPayload.zip')" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AliveWall 3D Depth Photo</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #05070e; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const props = {
+  depthStrength: 45.0,
+  zoom: 1.06,
+  ambientMotion: true,
+  ambientSpeed: 1.0,
+  vignette: 0.25,
+  brightness: 1.0
+};
+
+let paused = false;
+let tx = 0, ty = 0, mx = 0, my = 0;
+window.addEventListener('pointermove', e => {
+  tx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+  ty = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+});
+window.livelyPropertyListener = (name, val) => { if (name in props) props[name] = val; };
+window.livelyWallpaperPlaybackChanged = (data) => {
+  try { paused = !!(typeof data === 'string' ? JSON.parse(data) : data).IsPaused; } catch {}
+};
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { antialias: true });
+
+const vs = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const fs = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uImg;
+uniform sampler2D uDepth;
+uniform vec2 uOffset;
+uniform float uStrength;
+uniform float uZoom;
+uniform float uCoverX;
+uniform float uCoverY;
+uniform float uVignette;
+uniform float uBright;
+
+void main() {
+  vec2 uv = (vUv - 0.5) * vec2(uCoverX, uCoverY) / uZoom + 0.5;
+  float depth = texture2D(uDepth, clamp(uv, 0.0, 1.0)).r;
+  vec2 displaced = uv - uOffset * (depth - 0.5) * uStrength;
+  vec3 col = texture2D(uImg, clamp(displaced, 0.002, 0.998)).rgb * uBright;
+  float d = length(vUv - 0.5);
+  col *= 1.0 - smoothstep(0.35, 0.92, d) * uVignette;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function buildAutoDepthCanvas(img) {
+  const dw = 256, dh = 256;
+  const c = document.createElement('canvas');
+  c.width = dw; c.height = dh;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, dw, dh);
+  const src = ctx.getImageData(0, 0, dw, dh);
+  const out = ctx.createImageData(dw, dh);
+
+  for (let y = 0; y < dh; y++) {
+    for (let x = 0; x < dw; x++) {
+      const i = (y * dw + x) * 4;
+      const lum = (src.data[i] * 0.299 + src.data[i+1] * 0.587 + src.data[i+2] * 0.114) / 255;
+      const nx = x / dw - 0.5;
+      const ny = y / dh - 0.5;
+      // Combine vertical ground-to-sky gradient + center focus dome + subtle luminance
+      const ground = y / dh;
+      const dome = Math.max(0, 1 - Math.sqrt(nx * nx * 2.1 + ny * ny * 2.4));
+      const d = Math.max(0, Math.min(1, ground * 0.52 + dome * 0.34 + lum * 0.14));
+      const v = Math.round(d * 255);
+      out.data[i] = out.data[i+1] = out.data[i+2] = v;
+      out.data[i+3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  // Soften depth map to prevent harsh seams
+  const blur = document.createElement('canvas');
+  blur.width = dw; blur.height = dh;
+  const bctx = blur.getContext('2d');
+  bctx.filter = 'blur(8px)';
+  bctx.drawImage(c, 0, 0);
+  return blur;
+}
+
+const img = new Image();
+img.crossOrigin = 'anonymous';
+img.onload = () => {
+  if (!gl) return;
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const makeTex = (unit, source) => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return tex;
+  };
+
+  makeTex(0, img);
+  makeTex(1, buildAutoDepthCanvas(img));
+
+  gl.uniform1i(gl.getUniformLocation(prog, 'uImg'), 0);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uDepth'), 1);
+  const uOffset = gl.getUniformLocation(prog, 'uOffset');
+  const uStrength = gl.getUniformLocation(prog, 'uStrength');
+  const uZoom = gl.getUniformLocation(prog, 'uZoom');
+  const uCoverX = gl.getUniformLocation(prog, 'uCoverX');
+  const uCoverY = gl.getUniformLocation(prog, 'uCoverY');
+  const uVignette = gl.getUniformLocation(prog, 'uVignette');
+  const uBright = gl.getUniformLocation(prog, 'uBright');
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    const va = canvas.width / Math.max(1, canvas.height);
+    const ia = img.naturalWidth / Math.max(1, img.naturalHeight);
+    let cx = 1, cy = 1;
+    if (va > ia) cy = ia / va;
+    else cx = va / ia;
+    gl.uniform1f(uCoverX, cx);
+    gl.uniform1f(uCoverY, cy);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function frame(now) {
+    if (!paused) {
+      const t = now * 0.001 * Number(props.ambientSpeed || 1.0);
+      const ax = props.ambientMotion ? Math.sin(t * 0.65) * 0.25 : 0;
+      const ay = props.ambientMotion ? Math.cos(t * 0.5) * 0.16 : 0;
+      mx += ((tx + ax) - mx) * 0.06;
+      my += ((ty + ay) - my) * 0.06;
+      gl.uniform2f(uOffset, mx, my);
+      gl.uniform1f(uStrength, Number(props.depthStrength || 45) * 0.0009);
+      gl.uniform1f(uZoom, Math.max(1.0, Number(props.zoom || 1.06)));
+      gl.uniform1f(uVignette, Number(props.vignette || 0.25));
+      gl.uniform1f(uBright, Number(props.brightness || 1.0));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+};
+img.src = '__PHOTO_FILE__';
+</script>
+</body>
+</html>

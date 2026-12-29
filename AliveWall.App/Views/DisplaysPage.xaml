@@ -1,0 +1,49 @@
+<UserControl x:Class="AliveWall.App.Views.DisplaysPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,18,24,24" HorizontalAlignment="Stretch">
+            <DockPanel Margin="0,0,0,20">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button CornerRadius="6" Padding="14,7" Margin="0,0,8,0" Click="Identify_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="NumberSymbol20" Margin="0,0,6,0" />
+                            <TextBlock Text="Identify" />
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Appearance="Danger" CornerRadius="6" Padding="14,7" Content="Close All" Click="CloseAll_Click" />
+                </StackPanel>
+                <StackPanel Margin="0,0,20,0">
+                    <TextBlock Text="Displays" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="Assign wallpapers per screen, span across all displays, or duplicate everywhere"
+                               Style="{StaticResource PageSubtitleStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Realistic Monitor Stage -->
+            <Border CornerRadius="8" Padding="20" Margin="0,0,0,18"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <Border Height="240" CornerRadius="8" Background="#20000000" ClipToBounds="True">
+                        <Canvas x:Name="MonitorCanvas" ClipToBounds="True" />
+                    </Border>
+                    <Border HorizontalAlignment="Center" CornerRadius="8" Padding="3" Margin="0,16,0,2"
+                            Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                            BorderThickness="0">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button x:Name="BtnPerMonitor" Content="Per Monitor" Tag="PerMonitor" BorderThickness="0" BorderBrush="Transparent" CornerRadius="6" Padding="16,7" Margin="0,0,2,0" Click="Arrangement_Click" />
+                            <ui:Button x:Name="BtnSpan" Content="Span Across All" Tag="Span" BorderThickness="0" BorderBrush="Transparent" CornerRadius="6" Padding="16,7" Margin="0,0,2,0" Click="Arrangement_Click" />
+                            <ui:Button x:Name="BtnDuplicate" Content="Duplicate" Tag="Duplicate" BorderThickness="0" BorderBrush="Transparent" CornerRadius="6" Padding="16,7" Click="Arrangement_Click" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Connected Monitors List -->
+            <TextBlock Text="Connected Monitors" Style="{StaticResource SectionHeaderStyle}" Margin="2,4,0,8" />
+            <StackPanel x:Name="MonitorsList" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

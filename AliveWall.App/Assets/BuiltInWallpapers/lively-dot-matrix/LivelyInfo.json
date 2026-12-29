@@ -1,0 +1,26 @@
+﻿{
+    "AppVersion":  "2.2.1.0",
+    "Title":  "Dot Matrix",
+    "Thumbnail":  "thumbnail.jpg",
+    "Preview":  "preview.gif",
+    "Desc":  "A silky field of beads rolling in slow waves with moire shimmer. Your cursor sends gentle waves through it, holding the button presses a dent, and music turns it into a spectrum terrain.",
+    "License":  "",
+    "Contact":  "",
+    "Type":  1,
+    "FileName":  "index.html",
+    "Arguments":  "--audio",
+    "IsAbsolutePath":  false,
+    "Tags":  [
+                 "dots",
+                 "halftone",
+                 "waves",
+                 "minimal",
+                 "monochrome",
+                 "audio",
+                 "interactive",
+                 "abstract"
+             ],
+    "Version":  1,
+    "Id":  "builtin-lively-dot-matrix",
+    "Author":  "Lively Open Source"
+}

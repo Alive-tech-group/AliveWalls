@@ -1,0 +1,8 @@
+{
+  "use24Hour": { "type": "checkbox", "text": "24-Hour Clock", "value": true },
+  "showSeconds": { "type": "checkbox", "text": "Show Seconds", "value": false },
+  "showSysInfo": { "type": "checkbox", "text": "Show CPU & RAM Gauges", "value": true },
+  "showMedia": { "type": "checkbox", "text": "Show Now Playing Card", "value": true },
+  "accentColor": { "type": "color", "text": "Accent Color", "value": "#38BDF8" },
+  "bgTheme": { "type": "dropdown", "text": "Backdrop Style", "value": 0, "items": ["Midnight Mesh", "Deep Ocean", "Obsidian Minimal"] }
+}

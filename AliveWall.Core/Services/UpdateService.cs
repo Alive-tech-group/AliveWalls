@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -460,7 +461,8 @@ public sealed partial class UpdateService
     {
         try
         {
-            using var resp = await Http.GetAsync(StableReleaseApiUrl, ct);
+            var bustUrl = StableReleaseApiUrl + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            using var resp = await Http.GetAsync(bustUrl, ct);
             if (!resp.IsSuccessStatusCode) return (null, null);
 
             var json = await resp.Content.ReadAsStringAsync(ct);
@@ -502,6 +504,26 @@ public sealed partial class UpdateService
         return (null, null);
     }
 
+    public static string FormatDownloadProgress(long receivedBytes, long totalBytes, double percent)
+    {
+        double recMb = receivedBytes / 1048576.0;
+        if (totalBytes > 0)
+        {
+            double totMb = totalBytes / 1048576.0;
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "Downloading... {0:0.0} / {1:0.0} MB ({2:0}%)",
+                recMb,
+                totMb,
+                percent);
+        }
+
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "Downloading... {0:0.0} MB",
+            recMb);
+    }
+
     public async Task<UpdateDownloadResult> DownloadVerifyAndStageUpdateAsync(
         UpdateCheckResult check,
         IProgress<(double Percent, string Status)>? progress = null,
@@ -518,9 +540,12 @@ public sealed partial class UpdateService
                 "SECURITY BLOCKED: No valid GitHub SHA-256 checksum was found in releases.txt for this update.");
         }
 
-        string downloadUrl = !string.IsNullOrWhiteSpace(check.ResolvedDownloadUrl)
+        string baseDownloadUrl = !string.IsNullOrWhiteSpace(check.ResolvedDownloadUrl)
             ? check.ResolvedDownloadUrl
             : DefaultStableExeUrl;
+        string downloadUrl = baseDownloadUrl.Contains('?')
+            ? $"{baseDownloadUrl}&t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
+            : $"{baseDownloadUrl}?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
 
         string updatesDir = Path.Combine(_settings.AppDataDirectory, "Updates");
         Directory.CreateDirectory(updatesDir);
@@ -536,6 +561,7 @@ public sealed partial class UpdateService
 
             using var dlClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             dlClient.DefaultRequestHeaders.UserAgent.ParseAdd("AliveWall/1.0 (+https://github.com/Alive-tech-group/AliveWalls)");
+            dlClient.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
 
             using var resp = await dlClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode)
@@ -546,7 +572,7 @@ public sealed partial class UpdateService
                     null,
                     null,
                     check.LatestRelease.Sha256,
-                    $"Download failed (HTTP {(int)resp.StatusCode}) from {downloadUrl}.");
+                    $"Download failed (HTTP {(int)resp.StatusCode}) from {baseDownloadUrl}.");
             }
 
             long totalBytes = resp.Content.Headers.ContentLength ?? -1;
@@ -563,11 +589,11 @@ public sealed partial class UpdateService
                     if (totalBytes > 0)
                     {
                         double pct = Math.Clamp(received * 100.0 / totalBytes, 0, 100);
-                        progress?.Report((pct, $"Downloading... {received / 1048576.0:0.1} / {totalBytes / 1048576.0:0.1} MB ({pct:0}%)"));
+                        progress?.Report((pct, FormatDownloadProgress(received, totalBytes, pct)));
                     }
                     else
                     {
-                        progress?.Report((50, $"Downloading... {received / 1048576.0:0.1} MB"));
+                        progress?.Report((50, FormatDownloadProgress(received, -1, 50)));
                     }
                 }
             }
@@ -576,11 +602,11 @@ public sealed partial class UpdateService
             string actualSha = await Task.Run(() => ComputeFileSha256(tmpPath), ct);
             string expectedSha = check.LatestRelease.Sha256;
 
+            // Strict verification against the authoritative releases.txt SHA-256 on GitHub
+            // (never fail a valid releases.txt match due to a stale pre-upload GitHub API digest cache)
             bool matchesManifest = string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase);
-            bool matchesGitHubDigest = string.IsNullOrWhiteSpace(check.GitHubAssetDigestSha256) ||
-                                       string.Equals(actualSha, check.GitHubAssetDigestSha256, StringComparison.OrdinalIgnoreCase);
 
-            if (!matchesManifest || !matchesGitHubDigest)
+            if (!matchesManifest)
             {
                 try { File.Delete(tmpPath); } catch { }
                 return new UpdateDownloadResult(

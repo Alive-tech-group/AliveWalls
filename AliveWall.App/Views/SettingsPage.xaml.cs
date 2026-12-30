@@ -164,18 +164,23 @@ public partial class SettingsPage : UserControl
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        var check = _services.Updates.LastCheckResult;
-        if (check is null || !check.IsUpdateAvailable || check.LatestRelease is null)
-            return;
-
         InstallUpdateBtn.IsEnabled = false;
         CheckUpdatesBtn.IsEnabled = false;
         UpdateProgressBar.Visibility = Visibility.Visible;
         UpdateProgressText.Visibility = Visibility.Visible;
         UpdateProgressBar.Value = 0;
+        UpdateProgressText.Text = "Refreshing release info from GitHub...";
 
         try
         {
+            // Always fetch fresh releases.txt right before downloading so hashes are never stale
+            var check = await _services.Updates.CheckForUpdatesAndVerifyAsync();
+            RenderUpdateStatus(check);
+            if (!check.IsUpdateAvailable || check.LatestRelease is null)
+            {
+                UpdateProgressText.Text = "You are already on the latest version.";
+                return;
+            }
             var progress = new Progress<(double Percent, string Status)>(p =>
             {
                 UpdateProgressBar.Value = p.Percent;

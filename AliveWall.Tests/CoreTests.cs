@@ -600,4 +600,15 @@ public class CoreTests
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
     }
+
+    [Fact]
+    public void UpdateService_FormatsDownloadSizeAccuratelyInMegabytes()
+    {
+        long received = 76_650_905;   // ~73.1 MB
+        long total = 235_152_925;     // ~224.3 MB
+        string text = UpdateService.FormatDownloadProgress(received, total, 32.6);
+        Assert.Equal("Downloading... 73.1 / 224.3 MB (33%)", text);
+        Assert.DoesNotContain("2241", text);
+        Assert.DoesNotContain("731", text);
+    }
 }

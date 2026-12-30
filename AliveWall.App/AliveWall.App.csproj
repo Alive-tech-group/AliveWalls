@@ -13,7 +13,7 @@
     <RootNamespace>AliveWall.App</RootNamespace>
     <AssemblyName Condition="'$(UseFriendlyAppName)' != 'true'">AliveWall.App</AssemblyName>
     <AssemblyName Condition="'$(UseFriendlyAppName)' == 'true'">AliveWall</AssemblyName>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Product>AliveWall</Product>
     <Authors>Mas_7er (Alive Tech Group)</Authors>

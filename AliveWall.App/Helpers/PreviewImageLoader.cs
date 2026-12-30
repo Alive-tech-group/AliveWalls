@@ -39,6 +39,21 @@ public static class PreviewImageLoader
         return lut;
     }
 
+    public static ImageSource? LoadStaticFromPath(string? filePath, int decodeWidth = 480)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return null;
+
+        if (filePath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+        {
+            var frames = LoadAllGifFramesFromPath(filePath, filePath);
+            if (frames is { Length: > 0 })
+                return frames[Math.Min(frames.Length - 1, frames.Length / 3)].Image;
+        }
+
+        return TryLoadStaticThumbCached(filePath, filePath, decodeWidth);
+    }
+
     public static ImageSource? LoadStaticFrame(WallpaperItem? item, int decodeWidth = 420)
     {
         if (item is null) return null;
@@ -212,10 +227,18 @@ public static class PreviewImageLoader
         if (item is null || string.IsNullOrEmpty(item.PreviewPath) || !File.Exists(item.PreviewPath))
             return null;
 
+        return LoadAllGifFramesFromPath(item.Id, item.PreviewPath);
+    }
+
+    public static GifFrameInfo[]? LoadAllGifFramesFromPath(string cacheId, string gifPath)
+    {
+        if (string.IsNullOrEmpty(gifPath) || !File.Exists(gifPath))
+            return null;
+
         string key;
         try
         {
-            key = $"{item.Id}|{File.GetLastWriteTimeUtc(item.PreviewPath).Ticks}";
+            key = $"{cacheId}|{File.GetLastWriteTimeUtc(gifPath).Ticks}";
         }
         catch
         {
@@ -234,7 +257,7 @@ public static class PreviewImageLoader
 
         try
         {
-            using var fs = new FileStream(item.PreviewPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var fs = new FileStream(gifPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var decoder = new GifBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             int frameCount = decoder.Frames.Count;
             if (frameCount == 0) return null;

@@ -117,12 +117,17 @@ public partial class SettingsPage : UserControl
         if (result.IsUpdateAvailable && result.LatestRelease is not null)
         {
             UpdateActionPanel.Visibility = Visibility.Visible;
-            NewVersionTitleText.Text = $"Update Available: AliveWall v{result.LatestRelease.RawVersion}";
+            bool isSmartDelta = UpdateService.IsDeltaPackageFileName(result.LatestRelease.FileName);
+            NewVersionTitleText.Text = isSmartDelta
+                ? $"Smart Update Available: AliveWall v{result.LatestRelease.RawVersion}"
+                : $"Update Available: AliveWall v{result.LatestRelease.RawVersion}";
             string notes = string.IsNullOrWhiteSpace(result.LatestRelease.Notes)
                 ? $"Expected SHA-256: {result.LatestRelease.Sha256[..16]}..."
                 : $"{result.LatestRelease.Notes} • SHA-256: {result.LatestRelease.Sha256[..16]}...";
             NewVersionNotesText.Text = notes;
-            InstallUpdateBtnText.Text = $"Download, Verify SHA-256 & Install v{result.LatestRelease.RawVersion}";
+            InstallUpdateBtnText.Text = isSmartDelta
+                ? $"Smart Update (Changed Files Only) • v{result.LatestRelease.RawVersion}"
+                : $"Download, Verify SHA-256 & Install v{result.LatestRelease.RawVersion}";
         }
         else
         {
@@ -207,8 +212,8 @@ public partial class SettingsPage : UserControl
                 return;
             }
 
-            UpdateProgressText.Text = "SHA-256 verified! Installing update and restarting AliveWall...";
-            if (UpdateService.LaunchSelfReplaceUpdater(dl.StagedFilePath) && Application.Current is App app)
+            UpdateProgressText.Text = "SHA-256 verified! Applying update and restarting AliveWall...";
+            if (UpdateService.LaunchSelfReplaceUpdater(dl.StagedFilePath, check.LatestRelease.RawVersion) && Application.Current is App app)
             {
                 await app.ExitApplicationAsync();
             }

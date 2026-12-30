@@ -281,6 +281,24 @@ public sealed partial class UpdateService
         (fileName.Contains("setup", StringComparison.OrdinalIgnoreCase) ||
          fileName.Contains("installer", StringComparison.OrdinalIgnoreCase));
 
+    public static bool IsDeltaPackageFileName(string? fileName) =>
+        !string.IsNullOrWhiteSpace(fileName) &&
+        fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+        (fileName.Contains("update", StringComparison.OrdinalIgnoreCase) ||
+         fileName.Contains("delta", StringComparison.OrdinalIgnoreCase) ||
+         fileName.Contains("patch", StringComparison.OrdinalIgnoreCase));
+
+    public static bool CanApplyDeltaUpdate(string? currentExePath)
+    {
+        if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath))
+            return false;
+        var dir = Path.GetDirectoryName(currentExePath);
+        if (string.IsNullOrWhiteSpace(dir)) return false;
+        // Delta patch applies directly on top of any self-contained AliveWall installation
+        return File.Exists(Path.Combine(dir, "coreclr.dll")) &&
+               File.Exists(Path.Combine(dir, "AliveWall.dll"));
+    }
+
     public static string NormalizeSha256(string? input)
     {
         if (string.IsNullOrWhiteSpace(input)) return "";
@@ -387,12 +405,16 @@ public sealed partial class UpdateService
             return result;
         }
 
-        // Pick preferred downloadable entry (prefer AliveWall-Setup.exe for the highest version)
+        // Pick preferred downloadable entry:
+        // Prefer lightweight Smart Delta patch (AliveWall-Update.zip, ~1-3 MB) when base runtime is already installed;
+        // otherwise fall back seamlessly to the full Fluent installer (AliveWall-Setup.exe).
         var highestVer = entries[0].Version;
-        var latest = entries
-            .Where(e => e.Version.Equals(highestVer))
-            .OrderByDescending(e => IsInstallerFileName(e.FileName))
-            .First();
+        bool deltaEligible = CanApplyDeltaUpdate(exePath);
+        var highestEntries = entries.Where(e => e.Version.Equals(highestVer)).ToList();
+        var latest = (deltaEligible
+                ? highestEntries.FirstOrDefault(e => IsDeltaPackageFileName(e.FileName))
+                : null)
+            ?? highestEntries.OrderByDescending(e => IsInstallerFileName(e.FileName)).First();
 
         var currentEntries = entries.Where(e => e.Version.Equals(currentVersion)).ToList();
         var currentFileName = string.IsNullOrWhiteSpace(exePath) ? "" : Path.GetFileName(exePath);
@@ -506,6 +528,18 @@ public sealed partial class UpdateService
 
     public static string FormatDownloadProgress(long receivedBytes, long totalBytes, double percent)
     {
+        if (totalBytes > 0 && totalBytes < 1048576)
+        {
+            double recKb = receivedBytes / 1024.0;
+            double totKb = totalBytes / 1024.0;
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "Downloading... {0:0} / {1:0} KB ({2:0}%)",
+                recKb,
+                totKb,
+                percent);
+        }
+
         double recMb = receivedBytes / 1048576.0;
         if (totalBytes > 0)
         {
@@ -549,9 +583,11 @@ public sealed partial class UpdateService
 
         string updatesDir = Path.Combine(_settings.AppDataDirectory, "Updates");
         Directory.CreateDirectory(updatesDir);
-        string outName = IsInstallerFileName(check.LatestRelease.FileName)
-            ? $"AliveWall-Setup-v{check.LatestRelease.RawVersion}.exe"
-            : $"AliveWall-v{check.LatestRelease.RawVersion}.exe";
+        string outName = IsDeltaPackageFileName(check.LatestRelease.FileName)
+            ? $"AliveWall-Update-v{check.LatestRelease.RawVersion}.zip"
+            : (IsInstallerFileName(check.LatestRelease.FileName)
+                ? $"AliveWall-Setup-v{check.LatestRelease.RawVersion}.exe"
+                : $"AliveWall-v{check.LatestRelease.RawVersion}.exe");
         string stagedPath = Path.Combine(updatesDir, outName);
         string tmpPath = stagedPath + ".download";
 
@@ -640,19 +676,109 @@ public sealed partial class UpdateService
         }
     }
 
-    public static bool LaunchSelfReplaceUpdater(string stagedExePath)
+    public static bool LaunchSelfReplaceUpdater(string stagedPackagePath, string? newVersion = null)
     {
         var currentExe = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(stagedExePath))
+        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(stagedPackagePath))
             return false;
 
-        // If the verified update is AliveWall-Setup.exe, launch it directly in silent in-place update mode!
-        if (IsInstallerFileName(Path.GetFileName(stagedExePath)))
+        var installDir = Path.GetDirectoryName(currentExe) ?? "";
+
+        // 1. Smart Delta Update (.zip containing only changed/new files)
+        if (IsDeltaPackageFileName(Path.GetFileName(stagedPackagePath)))
         {
-            var installDir = Path.GetDirectoryName(currentExe) ?? "";
+            string psPath = Path.Combine(Path.GetTempPath(), $"AliveWall-DeltaUpdate-{Guid.NewGuid():N}.ps1");
+            string safeVer = (newVersion ?? "").Replace("'", "");
+            string safeZip = stagedPackagePath.Replace("'", "''");
+            string safeDir = installDir.Replace("'", "''");
+            string safeExe = currentExe.Replace("'", "''");
+            string safePs = psPath.Replace("'", "''");
+
+            string psScript = $$"""
+                $ErrorActionPreference = 'SilentlyContinue'
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $targetPid = {{Environment.ProcessId}}
+                for ($i = 0; $i -lt 45; $i++) {
+                    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }
+                    Start-Sleep -Milliseconds 400
+                }
+                Start-Sleep -Milliseconds 350
+
+                $zipPath = '{{safeZip}}'
+                $installDir = '{{safeDir}}'
+                $removed = @()
+
+                try {
+                    $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+                    try {
+                        foreach ($entry in $archive.Entries) {
+                            if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+                            if ($entry.FullName -eq 'delta-manifest.json') {
+                                $sr = New-Object System.IO.StreamReader($entry.Open())
+                                try {
+                                    $m = $sr.ReadToEnd() | ConvertFrom-Json
+                                    if ($m.removedFiles) { $removed = @($m.removedFiles) }
+                                } finally { $sr.Dispose() }
+                                continue
+                            }
+
+                            $rel = $entry.FullName.Replace('/', '\')
+                            if ($rel.Contains('..')) { continue }
+                            $dest = Join-Path $installDir $rel
+                            $destParent = Split-Path -Parent $dest
+                            if (-not (Test-Path $destParent)) { New-Item -ItemType Directory -Path $destParent -Force | Out-Null }
+
+                            for ($retry = 0; $retry -lt 8; $retry++) {
+                                try {
+                                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+                                    break
+                                } catch {
+                                    Start-Sleep -Milliseconds 300
+                                }
+                            }
+                        }
+                    } finally {
+                        $archive.Dispose()
+                    }
+
+                    foreach ($rem in $removed) {
+                        if (-not [string]::IsNullOrWhiteSpace($rem) -and -not $rem.Contains('..')) {
+                            $remPath = Join-Path $installDir ($rem.Replace('/', '\'))
+                            if (Test-Path $remPath) { Remove-Item $remPath -Force -ErrorAction SilentlyContinue }
+                        }
+                    }
+
+                    if ('{{safeVer}}' -ne '') {
+                        $regKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AliveWall'
+                        if (Test-Path $regKey) {
+                            Set-ItemProperty -Path $regKey -Name 'DisplayVersion' -Value '{{safeVer}}' -ErrorAction SilentlyContinue
+                        }
+                    }
+                } finally {
+                    Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+                    Start-Process -FilePath '{{safeExe}}'
+                    Remove-Item '{{safePs}}' -Force -ErrorAction SilentlyContinue
+                }
+                """;
+
+            File.WriteAllText(psPath, psScript, new UTF8Encoding(false));
             Process.Start(new ProcessStartInfo
             {
-                FileName = stagedExePath,
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{psPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            return true;
+        }
+
+        // 2. Full Fluent Installer update (AliveWall-Setup.exe)
+        if (IsInstallerFileName(Path.GetFileName(stagedPackagePath)))
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = stagedPackagePath,
                 Arguments = $"--silent-update --wait-pid {Environment.ProcessId} --install-dir \"{installDir}\"",
                 UseShellExecute = true
             });
@@ -667,7 +793,7 @@ public sealed partial class UpdateService
             @echo off
             setlocal
             set "PID={pid}"
-            set "SRC={stagedExePath}"
+            set "SRC={stagedPackagePath}"
             set "DST={currentExe}"
             set "BAK={backupExe}"
 

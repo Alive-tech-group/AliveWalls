@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AliveWall.App.Helpers;
@@ -218,37 +220,95 @@ public partial class DiscoverPage : UserControl
         {
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(Color.FromRgb(14, 18, 32)),
-            ClipToBounds = true
+            ClipToBounds = true,
+            Cursor = Cursors.Hand
         };
 
-        var root = new Grid { ClipToBounds = true };
+        var root = new Grid
+        {
+            ClipToBounds = true,
+            Background = new LinearGradientBrush(
+                Color.FromRgb(22, 24, 48),
+                Color.FromRgb(12, 16, 30),
+                45)
+        };
         root.SizeChanged += (_, _) =>
         {
             if (root.ActualWidth > 0 && root.ActualHeight > 0)
                 root.Clip = new RectangleGeometry(new Rect(0, 0, root.ActualWidth, root.ActualHeight), 12, 12);
         };
 
-        if (!string.IsNullOrWhiteSpace(entry.PreviewUrl))
+        // Natural cached static + hover-animated preview image layer
+        var previewImg = new System.Windows.Controls.Image
         {
-            try
+            Stretch = Stretch.UniformToFill,
+            Opacity = 0
+        };
+        RenderOptions.SetBitmapScalingMode(previewImg, BitmapScalingMode.HighQuality);
+        root.Children.Add(previewImg);
+
+        string? cachedPreviewPath = null;
+        ImageSource? restingFrame = null;
+        GifFrameInfo[]? animatedFrames = null;
+        DispatcherTimer? hoverTimer = null;
+        int hoverFrameIdx = 0;
+
+        void StopHoverAnimation()
+        {
+            if (hoverTimer is not null)
             {
-                var img = new System.Windows.Controls.Image
-                {
-                    Stretch = Stretch.UniformToFill,
-                    Source = new BitmapImage(new Uri(entry.PreviewUrl, UriKind.Absolute))
-                };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                root.Children.Add(img);
+                hoverTimer.Stop();
+                hoverTimer = null;
             }
-            catch { }
+            if (restingFrame is not null)
+                previewImg.Source = restingFrame;
         }
-        else
+
+        card.MouseEnter += (_, _) =>
         {
-            root.Background = new LinearGradientBrush(
-                Color.FromRgb(26, 24, 58),
-                Color.FromRgb(12, 16, 30),
-                45);
-        }
+            if (string.IsNullOrWhiteSpace(cachedPreviewPath) ||
+                !cachedPreviewPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            animatedFrames ??= PreviewImageLoader.LoadAllGifFramesFromPath(entry.Id, cachedPreviewPath);
+            if (animatedFrames is null || animatedFrames.Length <= 1) return;
+
+            hoverFrameIdx = 0;
+            hoverTimer?.Stop();
+            hoverTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(Math.Max(40, animatedFrames[0].DelayMs))
+            };
+            hoverTimer.Tick += (_, _) =>
+            {
+                if (animatedFrames is null || animatedFrames.Length == 0) return;
+                hoverFrameIdx = (hoverFrameIdx + 1) % animatedFrames.Length;
+                previewImg.Source = animatedFrames[hoverFrameIdx].Image;
+                hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(40, animatedFrames[hoverFrameIdx].DelayMs));
+            };
+            hoverTimer.Start();
+        };
+
+        card.MouseLeave += (_, _) => StopHoverAnimation();
+        card.Unloaded += (_, _) => StopHoverAnimation();
+
+        // Load & cache natural preview asynchronously (supports PNG/JPG/WebP + animated GIF + auto-extract from small ZIPs)
+        _ = Task.Run(async () =>
+        {
+            var localPath = await _services.Discover.GetOrDownloadPreviewFileAsync(entry);
+            if (string.IsNullOrWhiteSpace(localPath)) return;
+
+            var bmp = PreviewImageLoader.LoadStaticFromPath(localPath, 520);
+            if (bmp is null) return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                cachedPreviewPath = localPath;
+                restingFrame = bmp;
+                previewImg.Source = bmp;
+                previewImg.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            });
+        });
 
         // Cinema scrim
         root.Children.Add(new Border
@@ -260,13 +320,13 @@ public partial class DiscoverPage : UserControl
                 EndPoint = new Point(0, 1),
                 GradientStops =
                 [
-                    new GradientStop(Color.FromArgb(30, 8, 12, 24), 0.0),
-                    new GradientStop(Color.FromArgb(232, 8, 12, 24), 1.0)
+                    new GradientStop(Color.FromArgb(24, 8, 12, 24), 0.0),
+                    new GradientStop(Color.FromArgb(228, 8, 12, 24), 1.0)
                 ]
             }
         });
 
-        // Top-left Format • Category pill
+        // Top-left Format • Category • Size pill
         string leftLabel = $"{(string.IsNullOrWhiteSpace(entry.TypeLabel) ? "PACK" : entry.TypeLabel.ToUpperInvariant())} • {entry.Category}";
         if (!string.IsNullOrWhiteSpace(entry.SizeLabel))
             leftLabel += $" • {entry.SizeLabel}";
@@ -323,25 +383,10 @@ public partial class DiscoverPage : UserControl
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(8, 0, 0, 0)
         };
-        installBtn.Click += async (_, _) =>
+        installBtn.Click += async (_, args) =>
         {
-            installBtn.IsEnabled = false;
-            installBtn.Content = "Downloading...";
-            try
-            {
-                var pkgPath = await _services.Discover.DownloadPackageAsync(entry.DownloadUrl, entry.Title);
-                var item = await _services.Importer.ImportFileAsync(pkgPath, asDepthPhoto: false, customTitle: entry.Title, category: entry.Category);
-                _services.PreviewCapture.EnqueueCapture(item, force: false);
-                await _services.Engine.ApplyWallpaperAsync(item, null);
-                installBtn.Content = "Installed ✓";
-                _mainWindow.ShowToast("Pack installed", $"\"{item.Title}\" added to {item.Category} and applied.");
-            }
-            catch (Exception ex)
-            {
-                installBtn.IsEnabled = true;
-                installBtn.Content = "Install";
-                _mainWindow.ShowToast("Download failed", ex.Message, SymbolRegular.ErrorCircle24);
-            }
+            args.Handled = true;
+            await InstallDiscoverEntryAsync(entry, installBtn);
         };
         DockPanel.SetDock(installBtn, Dock.Right);
         dock.Children.Add(installBtn);
@@ -367,7 +412,17 @@ public partial class DiscoverPage : UserControl
         dock.Children.Add(textStack);
         root.Children.Add(dock);
 
+        card.MouseLeftButtonUp += (_, args) =>
+        {
+            if (args.Handled) return;
+            ShowWallpaperPreviewDialog(entry, cachedPreviewPath, installBtn);
+        };
+
         var menu = new ContextMenu();
+        var previewMenu = new System.Windows.Controls.MenuItem { Header = "Full Preview" };
+        previewMenu.Click += (_, _) => ShowWallpaperPreviewDialog(entry, cachedPreviewPath, installBtn);
+        menu.Items.Add(previewMenu);
+
         var copyLink = new System.Windows.Controls.MenuItem { Header = "Copy Download Link" };
         copyLink.Click += (_, _) =>
         {
@@ -393,6 +448,186 @@ public partial class DiscoverPage : UserControl
 
         card.Child = root;
         return card;
+    }
+
+    private async Task InstallDiscoverEntryAsync(DiscoverWallpaperEntry entry, Wpf.Ui.Controls.Button? buttonToUpdate)
+    {
+        if (buttonToUpdate is not null)
+        {
+            buttonToUpdate.IsEnabled = false;
+            buttonToUpdate.Content = "Downloading...";
+        }
+        try
+        {
+            var pkgPath = await _services.Discover.DownloadPackageAsync(entry.DownloadUrl, entry.Title);
+            var item = await _services.Importer.ImportFileAsync(pkgPath, asDepthPhoto: false, customTitle: entry.Title, category: entry.Category);
+            _services.PreviewCapture.EnqueueCapture(item, force: false);
+            await _services.Engine.ApplyWallpaperAsync(item, null);
+            if (buttonToUpdate is not null)
+                buttonToUpdate.Content = "Installed ✓";
+            _mainWindow.ShowToast("Pack installed", $"\"{item.Title}\" added to {item.Category} and applied.");
+        }
+        catch (Exception ex)
+        {
+            if (buttonToUpdate is not null)
+            {
+                buttonToUpdate.IsEnabled = true;
+                buttonToUpdate.Content = "Install";
+            }
+            _mainWindow.ShowToast("Download failed", ex.Message, SymbolRegular.ErrorCircle24);
+        }
+    }
+
+    private void ShowWallpaperPreviewDialog(DiscoverWallpaperEntry entry, string? cachedPreviewPath, Wpf.Ui.Controls.Button cardInstallBtn)
+    {
+        var win = new FluentWindow
+        {
+            Title = entry.Title,
+            Width = 680,
+            Height = 520,
+            Owner = _mainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            ExtendsContentIntoTitleBar = true,
+            WindowBackdropType = _services.Settings.Current.Backdrop switch
+            {
+                AppBackdropMode.Mica => WindowBackdropType.Mica,
+                AppBackdropMode.Acrylic => WindowBackdropType.Acrylic,
+                _ => WindowBackdropType.Tabbed
+            }
+        };
+
+        var previewImage = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill };
+        RenderOptions.SetBitmapScalingMode(previewImage, BitmapScalingMode.HighQuality);
+
+        var previewContainer = new Border
+        {
+            Height = 330,
+            CornerRadius = new CornerRadius(12),
+            ClipToBounds = true,
+            Background = new LinearGradientBrush(Color.FromRgb(22, 24, 48), Color.FromRgb(12, 16, 30), 45),
+            Child = previewImage
+        };
+
+        DispatcherTimer? animTimer = null;
+        void StartPreview(string path)
+        {
+            if (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                var frames = PreviewImageLoader.LoadAllGifFramesFromPath(entry.Id, path);
+                if (frames is { Length: > 0 })
+                {
+                    int idx = 0;
+                    previewImage.Source = frames[0].Image;
+                    if (frames.Length > 1)
+                    {
+                        animTimer = new DispatcherTimer(DispatcherPriority.Render)
+                        {
+                            Interval = TimeSpan.FromMilliseconds(Math.Max(40, frames[0].DelayMs))
+                        };
+                        animTimer.Tick += (_, _) =>
+                        {
+                            idx = (idx + 1) % frames.Length;
+                            previewImage.Source = frames[idx].Image;
+                            animTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(40, frames[idx].DelayMs));
+                        };
+                        animTimer.Start();
+                    }
+                    return;
+                }
+            }
+
+            previewImage.Source = PreviewImageLoader.LoadStaticFromPath(path, 960);
+        }
+
+        if (!string.IsNullOrWhiteSpace(cachedPreviewPath) && File.Exists(cachedPreviewPath))
+        {
+            StartPreview(cachedPreviewPath);
+        }
+        else
+        {
+            _ = Task.Run(async () =>
+            {
+                var path = await _services.Discover.GetOrDownloadPreviewFileAsync(entry);
+                if (!string.IsNullOrWhiteSpace(path))
+                    await Dispatcher.InvokeAsync(() => StartPreview(path));
+            });
+        }
+
+        win.Closed += (_, _) => animTimer?.Stop();
+
+        var installNowBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Primary,
+            Foreground = Brushes.White,
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(18, 8, 18, 8),
+            Content = "Install & Apply"
+        };
+        installNowBtn.Click += async (_, _) =>
+        {
+            installNowBtn.IsEnabled = false;
+            installNowBtn.Content = "Installing...";
+            await InstallDiscoverEntryAsync(entry, cardInstallBtn);
+            win.Close();
+        };
+
+        var closeBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Secondary,
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(14, 8, 14, 8),
+            Margin = new Thickness(0, 0, 8, 0),
+            Content = "Close"
+        };
+        closeBtn.Click += (_, _) => win.Close();
+
+        var metaLine = $"{entry.TypeLabel} • {entry.Category} • by {entry.Author}";
+        if (!string.IsNullOrWhiteSpace(entry.SizeLabel))
+            metaLine += $" • {entry.SizeLabel}";
+
+        var footer = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        btns.Children.Add(closeBtn);
+        btns.Children.Add(installNowBtn);
+        DockPanel.SetDock(btns, Dock.Right);
+        footer.Children.Add(btns);
+
+        var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        infoStack.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = entry.Title,
+            FontFamily = (FontFamily)FindResource("FluentDisplayFont"),
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        infoStack.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = metaLine,
+            FontSize = 12,
+            Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        if (!string.IsNullOrWhiteSpace(entry.Description))
+        {
+            infoStack.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = entry.Description,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 36,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+        }
+        footer.Children.Add(infoStack);
+
+        var body = new StackPanel { Margin = new Thickness(22, 36, 22, 20) };
+        body.Children.Add(previewContainer);
+        body.Children.Add(footer);
+        win.Content = body;
+        win.ShowDialog();
     }
 
     private void ShowDirectUploadDialog()
@@ -764,7 +999,8 @@ public partial class DiscoverPage : UserControl
                     TypeLabel = formatCombo.SelectedItem as string ?? "WEB",
                     Description = descBox.Text,
                     LocalWallpaperFilePath = fileToUpload,
-                    LocalPreviewImagePath = previewToUpload
+                    LocalPreviewImagePath = previewToUpload,
+                    MpvExecutablePath = _services.Mpv.FindMpvExecutable()
                 };
 
                 var progress = new Progress<DiscoverUploadProgress>(p =>

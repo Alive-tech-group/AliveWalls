@@ -46,6 +46,7 @@ public sealed class DiscoverUploadRequest
     public string? LocalPreviewImagePath { get; set; }
     public string? DirectDownloadUrl { get; set; }
     public string? DirectPreviewUrl { get; set; }
+    public string? MpvExecutablePath { get; set; }
 }
 
 public sealed record DiscoverUploadProgress(double Percent, string Status);
@@ -120,6 +121,7 @@ public sealed partial class DiscoverService
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly string _sessionPath;
+    private readonly string _previewCacheDir;
     private readonly SemaphoreSlim _authLock = new(1, 1);
     private FirebaseSession? _cachedSession;
     private DiscoverCatalogResult? _lastResult;
@@ -132,6 +134,7 @@ public sealed partial class DiscoverService
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AliveWall")
             : appDataDirectory;
         _sessionPath = Path.Combine(baseDir, "firebase-session.json");
+        _previewCacheDir = Path.Combine(baseDir, "DiscoverCache");
     }
 
     private static HttpClient CreateClient(TimeSpan timeout)
@@ -276,13 +279,253 @@ public sealed partial class DiscoverService
 
         ValidateUploadFile(zipPath, isPreviewImage: false);
 
+        // Prefer animated preview.gif (<= 8 MB) so Discover cards animate naturally on hover just like the Library!
         string? preview = null;
-        if (!string.IsNullOrWhiteSpace(item.ThumbnailPath) && File.Exists(item.ThumbnailPath))
-            preview = item.ThumbnailPath;
-        else if (!string.IsNullOrWhiteSpace(item.PreviewPath) && File.Exists(item.PreviewPath))
+        if (!string.IsNullOrWhiteSpace(item.PreviewPath) && File.Exists(item.PreviewPath) &&
+            new FileInfo(item.PreviewPath).Length <= 8L * 1024 * 1024)
+        {
             preview = item.PreviewPath;
+        }
+        else if (!string.IsNullOrWhiteSpace(item.ThumbnailPath) && File.Exists(item.ThumbnailPath))
+        {
+            preview = item.ThumbnailPath;
+        }
+        else
+        {
+            preview = FindBestPreviewFileInDirectory(item.FolderPath);
+        }
 
         return (zipPath, preview);
+    }
+
+    private static string? FindBestPreviewFileInDirectory(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+            return null;
+
+        string[] priorityNames = ["preview.gif", "thumbnail.png", "thumbnail.jpg", "thumbnail.jpeg", "thumbnail.webp", "preview.webp", "preview.png", "preview.jpg"];
+        foreach (var name in priorityNames)
+        {
+            var candidate = Path.Combine(folderPath, name);
+            if (File.Exists(candidate) && new FileInfo(candidate).Length <= MaxPreviewBytes)
+                return candidate;
+        }
+
+        return Directory.EnumerateFiles(folderPath)
+            .FirstOrDefault(f => ImageExtensions.Contains(Path.GetExtension(f)) && new FileInfo(f).Length <= 8L * 1024 * 1024);
+    }
+
+    /// <summary>
+    /// Automatically extracts the best preview image/GIF embedded inside a wallpaper .zip package
+    /// (prefers animated preview.gif <= 8 MB, then thumbnail.png/jpg, then LivelyInfo.json preview/thumbnail).
+    /// </summary>
+    public static string? TryExtractBestPreviewFromZip(string zipPath, string? outputDirectory = null, string? outputBaseName = null)
+    {
+        if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+            return null;
+
+        try
+        {
+            using var archive = ZipFile.OpenRead(zipPath);
+            ZipArchiveEntry? bestEntry = null;
+            int bestScore = -1;
+
+            // Optional hints from LivelyInfo.json inside the archive
+            string? infoPreview = null;
+            string? infoThumb = null;
+            var infoEntry = archive.Entries.FirstOrDefault(e => e.Name.Equals("LivelyInfo.json", StringComparison.OrdinalIgnoreCase));
+            if (infoEntry is not null && infoEntry.Length > 0 && infoEntry.Length < 128_000)
+            {
+                try
+                {
+                    using var sr = new StreamReader(infoEntry.Open());
+                    var info = JsonSerializer.Deserialize<LivelyInfoModel>(sr.ReadToEnd(), JsonOptions);
+                    infoPreview = info?.Preview;
+                    infoThumb = info?.Thumbnail;
+                }
+                catch { }
+            }
+
+            foreach (var entry in archive.Entries)
+            {
+                if (string.IsNullOrEmpty(entry.Name) || entry.Length <= 0 || entry.Length > MaxPreviewBytes)
+                    continue;
+
+                var ext = Path.GetExtension(entry.Name);
+                if (!ImageExtensions.Contains(ext))
+                    continue;
+
+                int score = 10;
+                string nameLower = entry.Name.ToLowerInvariant();
+                if (nameLower == "preview.gif" && entry.Length <= 8L * 1024 * 1024) score = 100;
+                else if (!string.IsNullOrWhiteSpace(infoPreview) && entry.Name.Equals(Path.GetFileName(infoPreview), StringComparison.OrdinalIgnoreCase) && entry.Length <= 8L * 1024 * 1024) score = 95;
+                else if (nameLower is "thumbnail.png" or "thumbnail.jpg" or "thumbnail.jpeg" or "thumbnail.webp") score = 85;
+                else if (!string.IsNullOrWhiteSpace(infoThumb) && entry.Name.Equals(Path.GetFileName(infoThumb), StringComparison.OrdinalIgnoreCase)) score = 80;
+                else if (nameLower.Contains("preview") && ext.Equals(".gif", StringComparison.OrdinalIgnoreCase) && entry.Length <= 8L * 1024 * 1024) score = 75;
+                else if (nameLower.Contains("thumb") || nameLower.Contains("preview")) score = 60;
+                else if (ext.Equals(".gif", StringComparison.OrdinalIgnoreCase) && entry.Length <= 6L * 1024 * 1024) score = 40;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestEntry = entry;
+                }
+            }
+
+            if (bestEntry is null)
+                return null;
+
+            string dir = string.IsNullOrWhiteSpace(outputDirectory)
+                ? Path.Combine(Path.GetTempPath(), "AliveWall-Upload")
+                : outputDirectory;
+            Directory.CreateDirectory(dir);
+
+            string baseName = string.IsNullOrWhiteSpace(outputBaseName)
+                ? $"zip-preview-{Guid.NewGuid():N}"
+                : outputBaseName;
+            string outPath = Path.Combine(dir, baseName + Path.GetExtension(bestEntry.Name).ToLowerInvariant());
+
+            using var src = bestEntry.Open();
+            using var dst = File.Create(outPath);
+            src.CopyTo(dst);
+            return outPath;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string?> TryCaptureVideoPreviewAsync(string videoPath, string? mpvExePath, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(mpvExePath) || !File.Exists(mpvExePath))
+            return null;
+
+        var tmpDir = Path.Combine(Path.GetTempPath(), "AliveWall-vidprev-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = mpvExePath,
+                Arguments = $"--no-config --vo=image --vo-image-format=png --vo-image-outdir=\"{tmpDir}\" --frames=1 --start=15% --ao=null \"{videoPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var proc = System.Diagnostics.Process.Start(psi);
+            if (proc is not null)
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+                try { await proc.WaitForExitAsync(timeoutCts.Token); } catch { try { proc.Kill(); } catch { } }
+            }
+
+            var frame = Directory.EnumerateFiles(tmpDir, "*.png").FirstOrDefault();
+            if (frame is null) return null;
+
+            var uploadDir = Path.Combine(Path.GetTempPath(), "AliveWall-Upload");
+            Directory.CreateDirectory(uploadDir);
+            var outPath = Path.Combine(uploadDir, $"vid-preview-{Guid.NewGuid():N}.png");
+            WallpaperImporterService.TryGenerateImageThumbnail(frame, outPath, 960, 540);
+            return File.Exists(outPath) ? outPath : null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Downloads and caches a natural local preview file (animated .gif or crisp .png/.jpg) for a Discover card.
+    /// If the remote entry was uploaded without a PreviewUrl and is a small .zip pack (<= 10 MB),
+    /// automatically extracts its embedded preview.gif/thumbnail.jpg so even legacy uploads look natural!
+    /// </summary>
+    public async Task<string?> GetOrDownloadPreviewFileAsync(DiscoverWallpaperEntry entry, CancellationToken ct = default)
+    {
+        try
+        {
+            Directory.CreateDirectory(_previewCacheDir);
+            string cacheKey = string.Concat((entry.Id ?? "item").Where(c => char.IsLetterOrDigit(c) || c is '-' or '_'));
+            if (string.IsNullOrWhiteSpace(cacheKey)) cacheKey = "item";
+
+            // Return already-cached preview immediately
+            foreach (var existing in Directory.EnumerateFiles(_previewCacheDir, $"{cacheKey}.*"))
+            {
+                if (new FileInfo(existing).Length > 0)
+                    return existing;
+            }
+
+            // 1. Download declared PreviewUrl with proper User-Agent
+            if (!string.IsNullOrWhiteSpace(entry.PreviewUrl) &&
+                Uri.TryCreate(entry.PreviewUrl, UriKind.Absolute, out var pUri) &&
+                pUri.Scheme == Uri.UriSchemeHttps)
+            {
+                using var resp = await Http.GetAsync(pUri, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string ext = Path.GetExtension(pUri.AbsolutePath).ToLowerInvariant();
+                    if (string.IsNullOrWhiteSpace(ext) || !ImageExtensions.Contains(ext))
+                    {
+                        var mt = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
+                        ext = mt switch
+                        {
+                            "image/gif" => ".gif",
+                            "image/png" => ".png",
+                            "image/webp" => ".webp",
+                            _ => ".jpg"
+                        };
+                    }
+
+                    var destPath = Path.Combine(_previewCacheDir, cacheKey + ext);
+                    var tmpPath = destPath + ".part";
+                    await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+                    await using (var dst = File.Create(tmpPath))
+                    {
+                        await src.CopyToAsync(dst, ct);
+                    }
+                    File.Move(tmpPath, destPath, overwrite: true);
+                    return destPath;
+                }
+            }
+
+            // 2. Fallback: extract embedded preview.gif / thumbnail from small .zip packages that have empty PreviewUrl
+            if (string.IsNullOrWhiteSpace(entry.PreviewUrl) &&
+                IsSafeDownloadUrl(entry.DownloadUrl) &&
+                entry.DownloadUrl.Split('?')[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                (entry.SizeBytes <= 0 || entry.SizeBytes <= 10L * 1024 * 1024))
+            {
+                using var resp = await Http.GetAsync(entry.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (resp.IsSuccessStatusCode && (resp.Content.Headers.ContentLength ?? 0) <= 10L * 1024 * 1024)
+                {
+                    var tmpZip = Path.Combine(_previewCacheDir, $"{cacheKey}-{Guid.NewGuid():N}.tmpzip");
+                    try
+                    {
+                        await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+                        await using (var dst = File.Create(tmpZip))
+                        {
+                            await src.CopyToAsync(dst, ct);
+                        }
+                        return TryExtractBestPreviewFromZip(tmpZip, _previewCacheDir, cacheKey);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal: card keeps sleek fallback backdrop
+        }
+
+        return null;
     }
 
     private async Task<FirebaseSession> EnsureAnonymousSessionAsync(CancellationToken ct)
@@ -529,18 +772,38 @@ public sealed partial class DiscoverService
         progress?.Report(new DiscoverUploadProgress(10, "Connecting anonymously to Discover..."));
         var session = await EnsureAnonymousSessionAsync(ct);
 
-        // 2. Upload optional preview thumbnail
-        string previewUrl = (request.DirectPreviewUrl ?? "").Trim();
-        if (!string.IsNullOrWhiteSpace(request.LocalPreviewImagePath))
+        // 2. Auto-extract or capture preview thumbnail if user didn't pick one manually
+        string? effectivePreviewPath = request.LocalPreviewImagePath;
+        bool isAutoExtractedPreview = false;
+        if (string.IsNullOrWhiteSpace(effectivePreviewPath) && hasLocalFile)
         {
-            progress?.Report(new DiscoverUploadProgress(14, "Uploading preview thumbnail..."));
-            var prepared = TryPrepareOptimizedPreview(request.LocalPreviewImagePath!, out bool isTempPreview);
+            var mainExt = Path.GetExtension(request.LocalWallpaperFilePath!).ToLowerInvariant();
+            if (mainExt == ".zip")
+            {
+                progress?.Report(new DiscoverUploadProgress(12, "Extracting preview from package..."));
+                effectivePreviewPath = TryExtractBestPreviewFromZip(request.LocalWallpaperFilePath!);
+                isAutoExtractedPreview = !string.IsNullOrWhiteSpace(effectivePreviewPath);
+            }
+            else if (mainExt is ".mp4" or ".mkv" or ".webm" or ".mov" or ".m4v" or ".avi")
+            {
+                progress?.Report(new DiscoverUploadProgress(12, "Capturing video preview frame..."));
+                effectivePreviewPath = await TryCaptureVideoPreviewAsync(request.LocalWallpaperFilePath!, request.MpvExecutablePath, ct);
+                isAutoExtractedPreview = !string.IsNullOrWhiteSpace(effectivePreviewPath);
+            }
+        }
+
+        // Upload optional/auto-extracted preview thumbnail
+        string previewUrl = (request.DirectPreviewUrl ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(effectivePreviewPath))
+        {
+            progress?.Report(new DiscoverUploadProgress(15, "Uploading preview thumbnail..."));
+            var prepared = TryPrepareOptimizedPreview(effectivePreviewPath!, out bool isTempPreview);
             try
             {
                 if (!string.IsNullOrWhiteSpace(prepared))
                 {
                     var prevProgress = new Progress<double>(p =>
-                        progress?.Report(new DiscoverUploadProgress(14 + p * 0.16, $"Uploading preview ({p:F0}%)...")));
+                        progress?.Report(new DiscoverUploadProgress(15 + p * 0.15, $"Uploading preview ({p:F0}%)...")));
                     previewUrl = await UploadFileAnonymouslyAsync(prepared, prevProgress, ct);
                 }
             }
@@ -549,6 +812,10 @@ public sealed partial class DiscoverService
                 if (isTempPreview && !string.IsNullOrWhiteSpace(prepared))
                 {
                     try { File.Delete(prepared); } catch { }
+                }
+                if (isAutoExtractedPreview)
+                {
+                    try { File.Delete(effectivePreviewPath); } catch { }
                 }
             }
         }

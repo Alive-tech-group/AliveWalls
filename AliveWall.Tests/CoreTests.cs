@@ -610,5 +610,37 @@ public class CoreTests
         Assert.Equal("Downloading... 73.1 / 224.3 MB (33%)", text);
         Assert.DoesNotContain("2241", text);
         Assert.DoesNotContain("731", text);
+
+        // Sub-MB Smart Delta downloads format cleanly in KB
+        string kbText = UpdateService.FormatDownloadProgress(512_000, 900_000, 56.9);
+        Assert.Contains("KB", kbText);
+        Assert.True(UpdateService.IsDeltaPackageFileName("AliveWall-Update.zip"));
+        Assert.False(UpdateService.IsDeltaPackageFileName("AliveWall-Setup.exe"));
+    }
+
+    [Fact]
+    public void DiscoverService_ExtractsBestAnimatedPreviewFromZipAutomatically()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), "AliveWall-ZipPrev-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var zipPath = Path.Combine(tmpDir, "scene.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry("index.html").Open())) w.Write("<h1>Scene</h1>");
+                using (var w = new StreamWriter(z.CreateEntry("thumbnail.jpg").Open())) w.Write("JPGDATA");
+                using (var w = new StreamWriter(z.CreateEntry("preview.gif").Open())) w.Write("GIF89aDATA");
+            }
+
+            var extracted = DiscoverService.TryExtractBestPreviewFromZip(zipPath, tmpDir, "outprev");
+            Assert.NotNull(extracted);
+            Assert.EndsWith("outprev.gif", extracted!, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(extracted));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
     }
 }

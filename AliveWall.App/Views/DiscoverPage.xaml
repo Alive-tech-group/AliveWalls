@@ -8,9 +8,22 @@
             <!-- Balanced Page Header -->
             <DockPanel Margin="0,0,0,16">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button x:Name="ProfileBtn" Appearance="Secondary" Height="36"
+                               CornerRadius="7" Padding="12,0" Margin="0,0,8,0"
+                               ToolTip="Sign in with Google to create your Creator Profile &amp; add social media links"
+                               Click="ProfileBtn_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="ProfileAvatarClip" Width="20" Height="20" CornerRadius="10"
+                                    Margin="0,0,7,0" ClipToBounds="True" Visibility="Collapsed">
+                                <Image x:Name="ProfileAvatarImg" Stretch="UniformToFill" />
+                            </Border>
+                            <ui:SymbolIcon x:Name="ProfileIcon" Symbol="PersonCircle24" FontSize="17" Margin="0,0,7,0" />
+                            <TextBlock x:Name="ProfileBtnText" Text="Sign in with Google" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                     <ui:Button x:Name="SubmitBtn" Appearance="Primary" Foreground="White" Height="36"
                                CornerRadius="7" Padding="15,0" Margin="0,0,8,0"
-                               ToolTip="Upload and share a wallpaper directly from AliveWall — no account required"
+                               ToolTip="Upload and share a wallpaper directly from AliveWall"
                                Click="SubmitWallpaper_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="16" Foreground="White" Margin="0,0,7,0" />
@@ -28,7 +41,7 @@
                 <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="Discover" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock x:Name="SubtitleText"
-                               Text="Official &amp; community wallpapers • Upload directly with no account • Auto-refreshes every 5 min"
+                               Text="Official &amp; community wallpapers • Sign in with Google for Creator Profiles • Auto-refreshes every 5 min"
                                Style="{StaticResource PageSubtitleStyle}" />
                 </StackPanel>
             </DockPanel>

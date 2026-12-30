@@ -1,7 +1,16 @@
 {
   "auth": {
     "providers": {
-      "anonymous": true
+      "anonymous": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "AliveWall Discover",
+        "supportEmail": "eng.anas.rabie@gmail.com",
+        "authorizedRedirectUris": [
+          "https://alivewall-discover.firebaseapp.com/__/auth/handler",
+          "https://alivewall-discover.web.app/__/auth/handler",
+          "http://localhost"
+        ]
+      }
     }
   },
   "firestore": {
@@ -9,5 +18,13 @@
     "location": "eur3",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
   }
 }

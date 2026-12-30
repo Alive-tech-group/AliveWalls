@@ -48,9 +48,15 @@ public partial class DiscoverPage : UserControl
             _loadCts?.Cancel();
         };
 
+        _services.Discover.CreatorAuthChanged += state =>
+            Dispatcher.InvokeAsync(() => UpdateCreatorHeaderUi(state));
+
         Loaded += (_, _) =>
         {
             _autoRefreshTimer.Start();
+            UpdateCreatorHeaderUi(_services.Discover.CurrentCreator);
+            _ = _services.Discover.TryRestoreGoogleSessionAsync();
+
             if (_services.Discover.LastResult is { } cached && cached.Items.Count > 0)
             {
                 _allEntries = cached.Items;
@@ -400,15 +406,38 @@ public partial class DiscoverPage : UserControl
             Foreground = Brushes.White,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-        textStack.Children.Add(new System.Windows.Controls.TextBlock
+
+        var creatorRow = new StackPanel
         {
-            Text = string.IsNullOrWhiteSpace(entry.Description)
-                ? $"by {entry.Author}"
-                : $"{entry.Author} • {entry.Description}",
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 2, 0, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = $"View {entry.Author}'s Creator Profile"
+        };
+        if (entry.IsVerifiedCreator && !string.IsNullOrWhiteSpace(entry.AuthorPhotoUrl))
+        {
+            var miniAvatar = BuildCircularAvatar(entry.AuthorPhotoUrl, 16);
+            miniAvatar.Margin = new Thickness(0, 0, 5, 0);
+            creatorRow.Children.Add(miniAvatar);
+        }
+        var authorText = new System.Windows.Controls.TextBlock
+        {
+            Text = entry.IsVerifiedCreator
+                ? $"{entry.Author} ✓" + (!string.IsNullOrWhiteSpace(entry.AuthorSocialLabel) ? $" • {entry.AuthorSocialLabel}" : "")
+                : (string.IsNullOrWhiteSpace(entry.Description) ? $"by {entry.Author}" : $"{entry.Author} • {entry.Description}"),
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromArgb(205, 226, 232, 240)),
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
+            Foreground = new SolidColorBrush(Color.FromArgb(220, 226, 232, 240)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        creatorRow.Children.Add(authorText);
+        creatorRow.MouseLeftButtonUp += (_, args) =>
+        {
+            args.Handled = true;
+            ShowCreatorProfileDialog(entry);
+        };
+        textStack.Children.Add(creatorRow);
         dock.Children.Add(textStack);
         root.Children.Add(dock);
 
@@ -423,6 +452,24 @@ public partial class DiscoverPage : UserControl
         previewMenu.Click += (_, _) => ShowWallpaperPreviewDialog(entry, cachedPreviewPath, installBtn);
         menu.Items.Add(previewMenu);
 
+        var creatorMenu = new System.Windows.Controls.MenuItem { Header = $"View Creator Profile ({entry.Author})" };
+        creatorMenu.Click += (_, _) => ShowCreatorProfileDialog(entry);
+        menu.Items.Add(creatorMenu);
+
+        if (!string.IsNullOrWhiteSpace(entry.AuthorSocialUrl) &&
+            entry.AuthorSocialUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            var socialMenu = new System.Windows.Controls.MenuItem
+            {
+                Header = $"Open {entry.Author}'s {(string.IsNullOrWhiteSpace(entry.AuthorSocialLabel) ? "Social Link" : entry.AuthorSocialLabel)}"
+            };
+            socialMenu.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(entry.AuthorSocialUrl) { UseShellExecute = true }); } catch { }
+            };
+            menu.Items.Add(socialMenu);
+        }
+
         var copyLink = new System.Windows.Controls.MenuItem { Header = "Copy Download Link" };
         copyLink.Click += (_, _) =>
         {
@@ -434,6 +481,16 @@ public partial class DiscoverPage : UserControl
             catch { }
         };
         menu.Items.Add(copyLink);
+
+        if (!string.IsNullOrWhiteSpace(entry.AuthorUid) &&
+            _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
+            string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal))
+        {
+            menu.Items.Add(new Separator());
+            var deleteMenu = new System.Windows.Controls.MenuItem { Header = "Delete My Upload" };
+            deleteMenu.Click += async (_, _) => await ConfirmAndDeleteMyUploadAsync(entry);
+            menu.Items.Add(deleteMenu);
+        }
 
         if (!string.IsNullOrWhiteSpace(entry.SourcePageUrl))
         {
@@ -586,8 +643,42 @@ public partial class DiscoverPage : UserControl
         if (!string.IsNullOrWhiteSpace(entry.SizeLabel))
             metaLine += $" • {entry.SizeLabel}";
 
+        var creatorProfileBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Secondary,
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 0, 8, 0),
+            Content = $"Creator: {entry.Author}"
+        };
+        creatorProfileBtn.Click += (_, _) =>
+        {
+            win.Close();
+            ShowCreatorProfileDialog(entry);
+        };
+
         var footer = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (!string.IsNullOrWhiteSpace(entry.AuthorUid) &&
+            _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
+            string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal))
+        {
+            var deleteBtn = new Wpf.Ui.Controls.Button
+            {
+                Appearance = ControlAppearance.Secondary,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(11, 8, 11, 8),
+                Margin = new Thickness(0, 0, 8, 0),
+                Content = "Delete"
+            };
+            deleteBtn.Click += async (_, _) =>
+            {
+                win.Close();
+                await ConfirmAndDeleteMyUploadAsync(entry);
+            };
+            btns.Children.Add(deleteBtn);
+        }
+        btns.Children.Add(creatorProfileBtn);
         btns.Children.Add(closeBtn);
         btns.Children.Add(installNowBtn);
         DockPanel.SetDock(btns, Dock.Right);
@@ -1064,18 +1155,129 @@ public partial class DiscoverPage : UserControl
         });
         body.Children.Add(new System.Windows.Controls.TextBlock
         {
-            Text = "Share directly from AliveWall — no account or login required. Executables are automatically blocked for safety.",
+            Text = "Publish with your Google Creator Profile (with your name & social link), or upload quickly as a guest. Executables are blocked.",
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
-            Margin = new Thickness(0, 3, 0, 12)
+            Margin = new Thickness(0, 3, 0, 10)
         });
+
+        // Creator Profile Strip inside Upload Dialog
+        var creatorStrip = new Border
+        {
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(12, 9, 10, 9),
+            Margin = new Thickness(0, 0, 0, 12),
+            BorderThickness = new Thickness(1)
+        };
+        creatorStrip.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        creatorStrip.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+
+        var authorLabel = MakeFieldLabel("Creator Name (optional)");
+
+        void RefreshUploadCreatorStrip()
+        {
+            var cur = _services.Discover.CurrentCreator;
+            var dockStrip = new DockPanel();
+            if (cur.IsSignedInWithGoogle)
+            {
+                var editBtn = new Wpf.Ui.Controls.Button
+                {
+                    Appearance = ControlAppearance.Secondary,
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 5, 10, 5),
+                    Content = "Edit Profile"
+                };
+                editBtn.Click += (_, _) =>
+                {
+                    ShowEditMyProfileDialog();
+                    RefreshUploadCreatorStrip();
+                };
+                DockPanel.SetDock(editBtn, Dock.Right);
+                dockStrip.Children.Add(editBtn);
+
+                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var av = BuildCircularAvatar(cur.PhotoUrl, 30);
+                av.Margin = new Thickness(0, 0, 10, 0);
+                left.Children.Add(av);
+                var txtCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                txtCol.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = $"Publishing as {cur.DisplayName}",
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold
+                });
+                txtCol.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(cur.Profile?.SocialLabel)
+                        ? "Google Creator Profile • Click Edit Profile to add social media"
+                        : $"Google Creator Profile • {cur.Profile.SocialLabel} linked",
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("TextFillColorSecondaryBrush")
+                });
+                left.Children.Add(txtCol);
+                dockStrip.Children.Add(left);
+
+                authorBox.Text = cur.DisplayName;
+                authorLabel.Visibility = Visibility.Collapsed;
+                authorBox.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                var googleBtn = new Wpf.Ui.Controls.Button
+                {
+                    Appearance = ControlAppearance.Primary,
+                    Foreground = Brushes.White,
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12, 6, 12, 6),
+                    Content = "Sign in with Google"
+                };
+                googleBtn.Click += async (_, _) =>
+                {
+                    googleBtn.IsEnabled = false;
+                    googleBtn.Content = "Waiting...";
+                    bool ok = await TriggerGoogleSignInFlowAsync(openProfileEditorIfNew: false);
+                    if (ok) RefreshUploadCreatorStrip();
+                    else
+                    {
+                        googleBtn.IsEnabled = true;
+                        googleBtn.Content = "Sign in with Google";
+                    }
+                };
+                DockPanel.SetDock(googleBtn, Dock.Right);
+                dockStrip.Children.Add(googleBtn);
+
+                var hintCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+                hintCol.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = "Publish with your Creator Profile",
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold
+                });
+                hintCol.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = "Attach your Google name, avatar & social media link (or publish below as guest).",
+                    FontSize = 11,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (Brush)FindResource("TextFillColorSecondaryBrush")
+                });
+                dockStrip.Children.Add(hintCol);
+
+                authorLabel.Visibility = Visibility.Visible;
+                authorBox.Visibility = Visibility.Visible;
+            }
+
+            creatorStrip.Child = dockStrip;
+        }
+        RefreshUploadCreatorStrip();
+
+        body.Children.Add(creatorStrip);
         body.Children.Add(modeSwitcher);
         body.Children.Add(fileModePanel);
         body.Children.Add(libraryModePanel);
         body.Children.Add(MakeFieldLabel("Wallpaper Title"));
         body.Children.Add(titleBox);
-        body.Children.Add(MakeFieldLabel("Creator Name (optional)"));
+        body.Children.Add(authorLabel);
         body.Children.Add(authorBox);
         body.Children.Add(metaGrid);
         body.Children.Add(MakeFieldLabel("Description (optional)"));
@@ -1084,6 +1286,7 @@ public partial class DiscoverPage : UserControl
         body.Children.Add(errorText);
         body.Children.Add(btnRow);
 
+        win.Height = 680;
         win.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body };
         win.Loaded += (_, _) => titleBox.Focus();
         win.ShowDialog();

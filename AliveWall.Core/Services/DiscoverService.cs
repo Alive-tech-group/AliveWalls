@@ -16,6 +16,11 @@ public sealed class DiscoverWallpaperEntry
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public string Author { get; set; } = "Alive Tech Group";
+    public string? AuthorUid { get; set; }
+    public string? AuthorPhotoUrl { get; set; }
+    public string? AuthorSocialLabel { get; set; }
+    public string? AuthorSocialUrl { get; set; }
+    public bool IsVerifiedCreator { get; set; }
     public string Description { get; set; } = "";
     public string Category { get; set; } = WallpaperCategories.AbstractFluid;
     public string TypeLabel { get; set; } = "WEB";
@@ -768,9 +773,38 @@ public sealed partial class DiscoverService
         if (!string.IsNullOrWhiteSpace(request.LocalPreviewImagePath))
             ValidateUploadFile(request.LocalPreviewImagePath!, isPreviewImage: true);
 
-        // 1. Silent Anonymous Firebase Auth
-        progress?.Report(new DiscoverUploadProgress(10, "Connecting anonymously to Discover..."));
-        var session = await EnsureAnonymousSessionAsync(ct);
+        // 1. Prefer verified Google Creator session if signed in; otherwise fall back to silent Anonymous Auth
+        var googleSession = await EnsureValidGoogleSessionAsync(ct);
+        bool isVerifiedCreator = googleSession is not null;
+        string authUid;
+        string authIdToken;
+        string authorPhotoUrl = "";
+        string authorSocialLabel = "";
+        string authorSocialUrl = "";
+
+        if (googleSession is not null)
+        {
+            progress?.Report(new DiscoverUploadProgress(10, $"Publishing as {googleSession.Profile?.DisplayName ?? googleSession.DisplayName}..."));
+            authUid = googleSession.Uid;
+            authIdToken = googleSession.IdToken;
+            if (string.IsNullOrWhiteSpace(request.Author))
+                author = !string.IsNullOrWhiteSpace(googleSession.Profile?.DisplayName)
+                    ? googleSession.Profile.DisplayName
+                    : googleSession.DisplayName;
+            if (string.IsNullOrWhiteSpace(author)) author = "Creator";
+            if (author.Length > 50) author = author[..50];
+
+            authorPhotoUrl = googleSession.Profile?.PhotoUrl ?? googleSession.PhotoUrl ?? "";
+            authorSocialLabel = googleSession.Profile?.SocialLabel ?? "";
+            authorSocialUrl = googleSession.Profile?.SocialUrl ?? "";
+        }
+        else
+        {
+            progress?.Report(new DiscoverUploadProgress(10, "Connecting to Discover..."));
+            var anonSession = await EnsureAnonymousSessionAsync(ct);
+            authUid = anonSession.Uid;
+            authIdToken = anonSession.IdToken;
+        }
 
         // 2. Auto-extract or capture preview thumbnail if user didn't pick one manually
         string? effectivePreviewPath = request.LocalPreviewImagePath;
@@ -848,6 +882,24 @@ public sealed partial class DiscoverService
         string docId = $"wp_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..10]}";
         string docPath = $"projects/{FirebaseProjectId}/databases/(default)/documents/{FirestoreCollection}/{docId}";
 
+        var fieldsDict = new Dictionary<string, object>
+        {
+            ["title"] = new { stringValue = title },
+            ["author"] = new { stringValue = author },
+            ["category"] = new { stringValue = category },
+            ["typeLabel"] = new { stringValue = typeLabel },
+            ["description"] = new { stringValue = description },
+            ["downloadUrl"] = new { stringValue = downloadUrl },
+            ["previewUrl"] = new { stringValue = previewUrl },
+            ["sizeBytes"] = new { integerValue = sizeBytes.ToString() },
+            ["uid"] = new { stringValue = authUid },
+            ["hidden"] = new { booleanValue = false },
+            ["authorPhotoUrl"] = new { stringValue = authorPhotoUrl },
+            ["authorSocialLabel"] = new { stringValue = authorSocialLabel },
+            ["authorSocialUrl"] = new { stringValue = authorSocialUrl },
+            ["isVerifiedCreator"] = new { booleanValue = isVerifiedCreator }
+        };
+
         var payload = new
         {
             writes = new[]
@@ -857,19 +909,7 @@ public sealed partial class DiscoverService
                     update = new
                     {
                         name = docPath,
-                        fields = new Dictionary<string, object>
-                        {
-                            ["title"] = new { stringValue = title },
-                            ["author"] = new { stringValue = author },
-                            ["category"] = new { stringValue = category },
-                            ["typeLabel"] = new { stringValue = typeLabel },
-                            ["description"] = new { stringValue = description },
-                            ["downloadUrl"] = new { stringValue = downloadUrl },
-                            ["previewUrl"] = new { stringValue = previewUrl },
-                            ["sizeBytes"] = new { integerValue = sizeBytes.ToString() },
-                            ["uid"] = new { stringValue = session.Uid },
-                            ["hidden"] = new { booleanValue = false }
-                        }
+                        fields = fieldsDict
                     },
                     currentDocument = new { exists = false },
                     updateTransforms = new[]
@@ -884,7 +924,7 @@ public sealed partial class DiscoverService
         {
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        commitReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.IdToken);
+        commitReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authIdToken);
 
         using var commitResp = await Http.SendAsync(commitReq, ct);
         var commitBody = await commitResp.Content.ReadAsStringAsync(ct);
@@ -899,6 +939,11 @@ public sealed partial class DiscoverService
             Id = docId,
             Title = title,
             Author = author,
+            AuthorUid = authUid,
+            AuthorPhotoUrl = string.IsNullOrWhiteSpace(authorPhotoUrl) ? null : authorPhotoUrl,
+            AuthorSocialLabel = string.IsNullOrWhiteSpace(authorSocialLabel) ? null : authorSocialLabel,
+            AuthorSocialUrl = string.IsNullOrWhiteSpace(authorSocialUrl) ? null : authorSocialUrl,
+            IsVerifiedCreator = isVerifiedCreator,
             Category = category,
             TypeLabel = typeLabel,
             Description = description,
@@ -1100,6 +1145,11 @@ public sealed partial class DiscoverService
             string description = ReadFsString(fields, "description");
             string typeLabel = ReadFsString(fields, "typeLabel");
             string previewUrl = ReadFsString(fields, "previewUrl");
+            string authorUid = ReadFsString(fields, "uid");
+            string authorPhotoUrl = ReadFsString(fields, "authorPhotoUrl");
+            string authorSocialLabel = ReadFsString(fields, "authorSocialLabel");
+            string authorSocialUrl = ReadFsString(fields, "authorSocialUrl");
+            bool isVerifiedCreator = ReadFsBool(fields, "isVerifiedCreator");
             long sizeBytes = ReadFsInt64(fields, "sizeBytes");
             DateTime createdAt = ReadFsTimestamp(fields, "createdAt");
 
@@ -1113,6 +1163,11 @@ public sealed partial class DiscoverService
                 Id = id,
                 Title = title,
                 Author = author,
+                AuthorUid = string.IsNullOrWhiteSpace(authorUid) ? null : authorUid,
+                AuthorPhotoUrl = string.IsNullOrWhiteSpace(authorPhotoUrl) ? null : authorPhotoUrl,
+                AuthorSocialLabel = string.IsNullOrWhiteSpace(authorSocialLabel) ? null : authorSocialLabel,
+                AuthorSocialUrl = string.IsNullOrWhiteSpace(authorSocialUrl) ? null : authorSocialUrl,
+                IsVerifiedCreator = isVerifiedCreator,
                 Category = category,
                 TypeLabel = typeLabel.ToUpperInvariant(),
                 Description = description,

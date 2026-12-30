@@ -643,4 +643,38 @@ public class CoreTests
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
     }
+
+    [Fact]
+    public void DiscoverService_NormalizesSocialLinksAndParsesCreatorProfiles()
+    {
+        Assert.Equal("https://t.me/mas_7er", DiscoverService.NormalizeSocialUrl("Telegram", "@mas_7er"));
+        Assert.Equal("https://github.com/Alive-tech-group", DiscoverService.NormalizeSocialUrl("GitHub", "Alive-tech-group"));
+        Assert.Equal("https://x.com/alivewall", DiscoverService.NormalizeSocialUrl("X / Twitter", "@alivewall"));
+        Assert.Equal("https://youtube.com/@mas_7er", DiscoverService.NormalizeSocialUrl("YouTube", "@mas_7er"));
+        Assert.Equal("https://t.me/mas_7er", DiscoverService.NormalizeSocialUrl("Telegram", "https://t.me/mas_7er"));
+        Assert.Equal("@mas_7er", DiscoverService.NormalizeHandle("mas_7er"));
+
+        string profileJson = """
+        {
+          "name": "projects/alivewall-discover/databases/(default)/documents/creator_profiles/googleUid123",
+          "fields": {
+            "uid": { "stringValue": "googleUid123" },
+            "displayName": { "stringValue": "Mas_7er" },
+            "handle": { "stringValue": "@mas_7er" },
+            "bio": { "stringValue": "Creator of AliveWall scenes." },
+            "photoUrl": { "stringValue": "https://lh3.googleusercontent.com/a/avatar" },
+            "socialLabel": { "stringValue": "Telegram" },
+            "socialUrl": { "stringValue": "https://t.me/mas_7er" },
+            "updatedAt": { "timestampValue": "2026-12-30T13:00:00Z" }
+          }
+        }
+        """;
+
+        var parsed = DiscoverService.ParseCreatorProfileDocumentJson(profileJson);
+        Assert.NotNull(parsed);
+        Assert.Equal("Mas_7er", parsed!.DisplayName);
+        Assert.Equal("@mas_7er", parsed.Handle);
+        Assert.Equal("Telegram", parsed.SocialLabel);
+        Assert.Equal("https://t.me/mas_7er", parsed.SocialUrl);
+    }
 }

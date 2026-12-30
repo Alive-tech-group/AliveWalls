@@ -7,6 +7,28 @@ rules_version = '2';
 // Project: alivewall-discover
 // Database: (default) — Cloud Firestore Standard edition
 //
+// Collection: creator_profiles
+// Document ID: {userId} (must match authenticated Google user's request.auth.uid)
+// Access Pattern:
+//   - Public read (get, list): public creator profile cards. Contains NO email,
+//     phone, or private PII — only chosen public display metadata.
+//   - Create & Update: ONLY the owning Google Sign-In user
+//     (sign_in_provider == 'google.com' && request.auth.uid == userId),
+//     strictly validated by isValidCreatorProfile() on BOTH create and update.
+//   - Delete: ONLY the owning Google Sign-In user.
+//
+// Fields (all 8 required; no extraneous fields permitted):
+//   - uid:         string    (required, == userId == request.auth.uid, immutable) - Owner Auth UID
+//   - displayName: string    (required, 2..50 chars, non-blank) - Public creator display name
+//   - handle:      string    (required, '' OR 2..32 chars matching ^@?[a-zA-Z0-9._-]{2,31}$) - Public handle
+//   - bio:         string    (required, 0..180 chars) - Public short bio (empty string allowed)
+//   - photoUrl:    string    (required, '' OR 12..500 chars HTTPS URL) - Public avatar photo URL
+//   - socialLabel: string    (required, enum allowlist incl. '') - Public social platform label
+//   - socialUrl:   string    (required, '' OR 12..300 chars HTTPS URL) - Public social profile URL
+//   - updatedAt:   timestamp (required, == request.time) - Server update timestamp
+//
+// ---------------------------------------------------------------
+//
 // Collection: discover_wallpapers
 // Document ID: ^[a-zA-Z0-9_-]{8,64}$ (clean, bounded client-generated ID)
 // Access Pattern:
@@ -14,23 +36,32 @@ rules_version = '2';
 //     Matches client Firestore REST runQuery:
 //       where hidden == false orderBy createdAt DESC
 //     Hidden/moderated items are completely inaccessible to clients.
-//   - Authenticated create (including Firebase Anonymous Auth).
-//   - Immutable from clients: update and delete are denied; moderation
-//     (hiding/deleting) is performed via Firebase Console or Admin SDK.
-//   - Contains NO PII (public catalog metadata + opaque auth UID only).
+//   - Authenticated create (including Firebase Anonymous Auth and Google Sign-In).
+//   - Immutable updates: update is denied from clients.
+//   - Delete: ONLY verified Google Sign-In creators deleting their own wallpapers
+//     (isGoogleUser() && resource.data.uid == request.auth.uid); moderation is
+//     performed via Firebase Console or Admin SDK.
+//   - Contains NO PII (public catalog metadata + opaque auth UID + optional
+//     public creator profile snapshot only).
 //
-// Fields (all 11 required; no extraneous fields permitted):
-//   - title:       string    (required, 2..80 chars, non-blank) - Wallpaper display title
-//   - author:      string    (required, 1..50 chars, non-blank) - Creator display name/handle
-//   - category:    string    (required, 2..40 chars, non-blank) - Catalog category label
-//   - typeLabel:   string    (required, enum: WEB|VIDEO|GIF|PHOTO|3D) - Wallpaper format badge
-//   - description: string    (required, 0..280 chars) - Optional summary text (empty string allowed)
-//   - downloadUrl: string    (required, 12..500 chars, HTTPS URL ending in safe wallpaper extension)
-//   - previewUrl:  string    (required, '' OR 12..500 chars HTTPS URL) - Optional preview thumbnail URL
-//   - sizeBytes:   int       (required, 0..209715200) - Package size in bytes (max 200 MB)
-//   - uid:         string    (required, == request.auth.uid, immutable) - Submitter Firebase Auth UID
-//   - hidden:      bool      (required, == false on create) - Moderation visibility flag
-//   - createdAt:   timestamp (required, == request.time, immutable) - Server submission timestamp
+// Core Fields (all 11 required):
+//   - title:             string    (required, 2..80 chars, non-blank) - Wallpaper display title
+//   - author:            string    (required, 1..50 chars, non-blank) - Creator display name/handle
+//   - category:          string    (required, 2..40 chars, non-blank) - Catalog category label
+//   - typeLabel:         string    (required, enum: WEB|VIDEO|GIF|PHOTO|3D) - Wallpaper format badge
+//   - description:       string    (required, 0..280 chars) - Optional summary text (empty string allowed)
+//   - downloadUrl:       string    (required, 12..500 chars, HTTPS URL ending in safe wallpaper extension)
+//   - previewUrl:        string    (required, '' OR 12..500 chars HTTPS URL) - Optional preview thumbnail URL
+//   - sizeBytes:         int       (required, 0..209715200) - Package size in bytes (max 200 MB)
+//   - uid:               string    (required, == request.auth.uid, immutable) - Submitter Firebase Auth UID
+//   - hidden:            bool      (required, == false on create) - Moderation visibility flag
+//   - createdAt:         timestamp (required, == request.time, immutable) - Server submission timestamp
+//
+// Optional Creator Snapshot Fields (4 optional, for v1.0.6+ clients; omitted by legacy v1.0.3-v1.0.5 clients):
+//   - authorPhotoUrl:    string    (optional, '' OR 12..500 chars HTTPS URL) - Snapshot of creator avatar URL
+//   - authorSocialUrl:   string    (optional, '' OR 12..300 chars HTTPS URL) - Snapshot of creator social link
+//   - authorSocialLabel: string    (optional, enum allowlist incl. '') - Snapshot of social platform label
+//   - isVerifiedCreator: bool      (optional, true ONLY when caller isGoogleUser()) - Verified Google creator flag
 //
 // ===============================================================
 
@@ -49,27 +80,20 @@ service cloud.firestore {
              request.auth.uid.size() > 0;
     }
 
-    // Check if caller owns a user-scoped resource
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+    // Verify caller signed in with Google (trusted Firebase Auth token claim)
+    function isGoogleUser() {
+      return isAuthenticated() &&
+             ('firebase' in request.auth.token) &&
+             request.auth.token.firebase is map &&
+             ('sign_in_provider' in request.auth.token.firebase) &&
+             request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
-    // Check if caller owns the existing document via its uid field
-    function isDocOwner() {
-      return isAuthenticated() && request.auth.uid == resource.data.uid;
-    }
-
-    // Verify uid matches authenticated caller on create
+    // Verify uid matches authenticated caller
     function uidUnchanged() {
       return ('uid' in request.resource.data) &&
              request.resource.data.uid is string &&
              request.resource.data.uid == request.auth.uid;
-    }
-
-    // Ensure uid field cannot be modified on update
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-             request.resource.data.uid == resource.data.uid;
     }
 
     // Verify document contains all required fields
@@ -90,10 +114,44 @@ service cloud.firestore {
              value.trim().size() >= minLen;
     }
 
-    // Validate clean, bounded document ID
+    // Validate clean, bounded wallpaper document ID
     function isValidWallpaperId(wallpaperId) {
       return wallpaperId is string &&
              wallpaperId.matches('^[a-zA-Z0-9_-]{8,64}$');
+    }
+
+    // Validate optional creator handle (empty string OR bounded @handle)
+    function isValidHandle(handle) {
+      return handle is string &&
+             (handle == '' ||
+              (handle.size() >= 2 &&
+               handle.size() <= 32 &&
+               handle.matches('^@?[a-zA-Z0-9._-]{2,31}$')));
+    }
+
+    // Validate public social platform label against strict allowlist
+    function isValidSocialLabel(label) {
+      let allowedLabels = [
+        '',
+        'Telegram',
+        'GitHub',
+        'YouTube',
+        'X / Twitter',
+        'Instagram',
+        'TikTok',
+        'Discord',
+        'Website'
+      ];
+      return label is string && label in allowedLabels;
+    }
+
+    // Validate optional HTTPS URL (empty string OR bounded https:// URL without userinfo/whitespace)
+    function isValidOptionalHttpsUrl(url, maxLen) {
+      return url is string &&
+             (url == '' ||
+              (url.size() >= 12 &&
+               url.size() <= maxLen &&
+               url.matches('^https://[^\\s/?#@]+(/[^\\s]*)?$')));
     }
 
     // Validate safe HTTPS wallpaper download URL with strict extension allowlist.
@@ -112,21 +170,39 @@ service cloud.firestore {
              );
     }
 
-    // Validate optional HTTPS preview image URL (empty string OR bounded https:// URL)
-    function isValidPreviewUrl(url) {
-      return url is string &&
-             (url == '' ||
-              (url.size() >= 12 &&
-               url.size() <= 500 &&
-               url.matches('^https://[^\\s/?#@]+(/[^\\s]*)?$')));
-    }
-
     // ===============================================================
     // Domain Validators
     // ===============================================================
 
-    function isValidDiscoverWallpaper(data, wallpaperId) {
+    function isValidCreatorProfile(data, userId) {
       let allowedFields = [
+        'uid',
+        'displayName',
+        'handle',
+        'bio',
+        'photoUrl',
+        'socialLabel',
+        'socialUrl',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             uidUnchanged() &&
+             data.uid == userId &&
+             validNonBlankString(data.displayName, 2, 50) &&
+             isValidHandle(data.handle) &&
+             data.bio is string &&
+             data.bio.size() <= 180 &&
+             isValidOptionalHttpsUrl(data.photoUrl, 500) &&
+             isValidSocialLabel(data.socialLabel) &&
+             isValidOptionalHttpsUrl(data.socialUrl, 300) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidDiscoverWallpaper(data, wallpaperId) {
+      let requiredFields = [
         'title',
         'author',
         'category',
@@ -139,11 +215,28 @@ service cloud.firestore {
         'hidden',
         'createdAt'
       ];
+      let allowedFields = [
+        'title',
+        'author',
+        'category',
+        'typeLabel',
+        'description',
+        'downloadUrl',
+        'previewUrl',
+        'sizeBytes',
+        'uid',
+        'hidden',
+        'createdAt',
+        'authorPhotoUrl',
+        'authorSocialUrl',
+        'authorSocialLabel',
+        'isVerifiedCreator'
+      ];
       let allowedTypes = ['WEB', 'VIDEO', 'GIF', 'PHOTO', '3D'];
 
       return isValidWallpaperId(wallpaperId) &&
              hasOnlyAllowedFields(allowedFields) &&
-             hasRequiredFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
              validNonBlankString(data.title, 2, 80) &&
              validNonBlankString(data.author, 1, 50) &&
              validNonBlankString(data.category, 2, 40) &&
@@ -152,7 +245,7 @@ service cloud.firestore {
              data.description is string &&
              data.description.size() <= 280 &&
              isValidSafeDownloadUrl(data.downloadUrl) &&
-             isValidPreviewUrl(data.previewUrl) &&
+             isValidOptionalHttpsUrl(data.previewUrl, 500) &&
              data.sizeBytes is int &&
              data.sizeBytes >= 0 &&
              data.sizeBytes <= 209715200 &&
@@ -160,25 +253,48 @@ service cloud.firestore {
              data.hidden is bool &&
              data.hidden == false &&
              data.createdAt is timestamp &&
-             data.createdAt == request.time;
+             data.createdAt == request.time &&
+             (!('authorPhotoUrl' in data) || isValidOptionalHttpsUrl(data.authorPhotoUrl, 500)) &&
+             (!('authorSocialUrl' in data) || isValidOptionalHttpsUrl(data.authorSocialUrl, 300)) &&
+             (!('authorSocialLabel' in data) || isValidSocialLabel(data.authorSocialLabel)) &&
+             (!('isVerifiedCreator' in data) || (data.isVerifiedCreator is bool && (!data.isVerifiedCreator || isGoogleUser())));
     }
 
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
+    match /creator_profiles/{userId} {
+      // Public creator profiles containing only non-PII display metadata.
+      allow get, list: if true;
+
+      // Only the owning Google Sign-In creator may create or update their
+      // profile, with full schema and field validation on both operations.
+      allow create, update: if isGoogleUser() &&
+                               request.auth.uid == userId &&
+                               isValidCreatorProfile(request.resource.data, userId);
+
+      // Only the owning Google Sign-In creator may delete their profile.
+      allow delete: if isGoogleUser() && request.auth.uid == userId;
+    }
+
     match /discover_wallpapers/{wallpaperId} {
       // Public catalog reads without requiring sign-in; hidden/moderated
       // items are strictly inaccessible to both get and list (runQuery).
       allow get, list: if resource.data.hidden == false;
 
-      // Authenticated users (including Anonymous Auth) may submit new
-      // wallpaper entries that strictly satisfy the schema & safety rules.
+      // Authenticated users (including Anonymous Auth and Google Sign-In) may
+      // submit new wallpaper entries that strictly satisfy schema & safety rules.
       allow create: if isAuthenticated() &&
                        isValidDiscoverWallpaper(request.resource.data, wallpaperId);
 
-      // Immutable from clients; moderation/deletion happens via Admin SDK or Console.
-      allow update, delete: if false;
+      // Immutable updates from clients; moderation happens via Admin SDK or Console.
+      allow update: if false;
+
+      // Verified Google Sign-In creators may delete their own published wallpapers.
+      allow delete: if isGoogleUser() &&
+                       ('uid' in resource.data) &&
+                       resource.data.uid == request.auth.uid;
     }
 
     // ===============================================================

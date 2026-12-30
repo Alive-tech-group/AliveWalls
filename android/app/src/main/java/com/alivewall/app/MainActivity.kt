@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
             val isDiscoverLoading by viewModel.isDiscoverLoading.collectAsState()
             val discoverCatalog by viewModel.discoverCatalog.collectAsState()
             val downloadingDiscoverId by viewModel.downloadingDiscoverId.collectAsState()
+            val discoverUploadProgress by viewModel.discoverUploadProgress.collectAsState()
             val updateSummary by viewModel.updateSummary.collectAsState()
             val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsState()
             val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
@@ -419,12 +420,16 @@ class MainActivity : ComponentActivity() {
                                 isLoading = isDiscoverLoading,
                                 catalog = discoverCatalog,
                                 downloadingId = downloadingDiscoverId,
+                                uploadProgress = discoverUploadProgress,
+                                localLibrary = wallpapers,
                                 onRefresh = viewModel::loadDiscoverCatalog,
                                 onOpenGitHub = { openExternalUrl(DiscoverService.REPOSITORY_URL) },
                                 onDownloadEntry = { entry ->
                                     viewModel.downloadAndImportDiscover(entry)
                                     showDiscoverSheet = false
                                 },
+                                onLoadPreviewFile = viewModel::loadDiscoverPreviewFile,
+                                onUpload = viewModel::uploadToDiscover,
                                 onDismiss = { showDiscoverSheet = false }
                             )
                         }

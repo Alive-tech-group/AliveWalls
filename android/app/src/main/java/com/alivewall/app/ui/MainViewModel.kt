@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alivewall.app.AliveWallApp
 import com.alivewall.app.data.DiscoverCatalogResult
+import com.alivewall.app.data.DiscoverUploadProgress
+import com.alivewall.app.data.DiscoverUploadRequest
 import com.alivewall.app.data.DiscoverWallpaperEntry
 import com.alivewall.app.data.EngineSettings
 import com.alivewall.app.data.LivelyPropertiesParser
@@ -90,6 +92,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _downloadingDiscoverId = MutableStateFlow<String?>(null)
     val downloadingDiscoverId: StateFlow<String?> = _downloadingDiscoverId.asStateFlow()
+
+    private val _discoverUploadProgress = MutableStateFlow<DiscoverUploadProgress?>(null)
+    val discoverUploadProgress: StateFlow<DiscoverUploadProgress?> = _discoverUploadProgress.asStateFlow()
 
     private val _updateSummary = MutableStateFlow<UpdateCheckSummary?>(null)
     val updateSummary: StateFlow<UpdateCheckSummary?> = _updateSummary.asStateFlow()
@@ -442,6 +447,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun loadDiscoverPreviewFile(entry: DiscoverWallpaperEntry): File? {
+        return discoverService.getOrDownloadPreviewFile(entry)
+    }
+
+    fun uploadToDiscover(request: DiscoverUploadRequest, onSuccess: () -> Unit) {
+        if (_discoverUploadProgress.value != null) return
+        viewModelScope.launch {
+            _discoverUploadProgress.value = DiscoverUploadProgress(0, "Preparing upload...")
+            val res = discoverService.uploadAndPublish(request, wallpaperRepo) { progress ->
+                _discoverUploadProgress.value = progress
+            }
+            _discoverUploadProgress.value = null
+            res.onSuccess { published ->
+                _toastEvents.tryEmit("Published \"${published.title}\" to Discover!")
+                onSuccess()
+                loadDiscoverCatalog()
+            }.onFailure { err ->
+                _toastEvents.tryEmit("Upload failed: ${err.message ?: "Unknown error"}")
+            }
+        }
+    }
+
     fun downloadAndImportDiscover(entry: DiscoverWallpaperEntry) {
         viewModelScope.launch {
             _downloadingDiscoverId.value = entry.id
@@ -450,8 +477,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dlResult.onSuccess { file ->
                 try {
                     val res = when (file.extension.lowercase()) {
-                        "jpg", "jpeg", "png", "webp" -> importer.importImage(Uri.fromFile(file)).map { listOf(it) }
-                        "mp4", "webm" -> importer.importVideo(Uri.fromFile(file)).map { listOf(it) }
+                        "jpg", "jpeg", "png", "webp", "gif" -> importer.importImage(Uri.fromFile(file)).map { listOf(it) }
+                        "mp4", "webm", "mkv", "mov" -> importer.importVideo(Uri.fromFile(file)).map { listOf(it) }
                         else -> importer.importZipFile(file, entry.title)
                     }
                     res.onSuccess { items ->

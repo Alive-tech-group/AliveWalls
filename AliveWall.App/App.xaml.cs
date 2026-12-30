@@ -17,10 +17,12 @@ public partial class App : System.Windows.Application
 
     private Mutex? _mutex;
     private CancellationTokenSource? _ipcCts;
+    private CancellationTokenSource? _updateLoopCts;
     private AppServices? _services;
     private TrayService? _tray;
     private MainWindow? _mainWindow;
     private bool _isExiting;
+    private string? _lastNotifiedUpdateVersion;
     private System.Drawing.Color? _lastAppliedUiAccent;
     private System.Drawing.Color? _lastLogoAccent;
     private ApplicationTheme? _lastAppliedUiTheme;
@@ -177,8 +179,57 @@ public partial class App : System.Windows.Application
         if (!_isExiting && !e.Args.Any(a => a.Equals("--verify-ui", StringComparison.OrdinalIgnoreCase)))
         {
             _services.PreviewCapture.EnqueueMissingPreviews(_services.Library.Items);
-            _ = Task.Run(() => _services.Updates.CheckForUpdatesAndVerifyAsync());
+            _services.Updates.CheckCompleted += OnPeriodicUpdateCheckCompleted;
+            StartPeriodicUpdateCheckLoop();
         }
+    }
+
+    private void OnPeriodicUpdateCheckCompleted(AliveWall.Core.Services.UpdateCheckResult result)
+    {
+        if (result.IntegrityStatus == AliveWall.Core.Services.BuildIntegrityStatus.Mismatch)
+        {
+            _tray?.ShowNotification(
+                "AliveWall Security Warning",
+                "This executable's SHA-256 does not match GitHub releases.txt.");
+        }
+        else if (result.IsUpdateAvailable && result.LatestRelease is not null)
+        {
+            if (!string.Equals(_lastNotifiedUpdateVersion, result.LatestRelease.RawVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastNotifiedUpdateVersion = result.LatestRelease.RawVersion;
+                _tray?.ShowNotification(
+                    $"AliveWall v{result.LatestRelease.RawVersion} Available",
+                    "Open Settings → Backup & About to verify SHA-256 and install.");
+            }
+        }
+    }
+
+    private void StartPeriodicUpdateCheckLoop()
+    {
+        _updateLoopCts?.Cancel();
+        _updateLoopCts = new CancellationTokenSource();
+        var ct = _updateLoopCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Initial check shortly after startup
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                if (_services is not null)
+                    await _services.Updates.CheckForUpdatesAndVerifyAsync(ct: ct);
+
+                // Automatic periodic check every 4 hours while AliveWall runs
+                using var timer = new PeriodicTimer(TimeSpan.FromHours(4));
+                while (await timer.WaitForNextTickAsync(ct))
+                {
+                    if (_services is not null)
+                        await _services.Updates.CheckForUpdatesAndVerifyAsync(ct: ct);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        }, ct);
     }
 
     public static void ApplyTheme(AppThemeMode mode)
@@ -272,6 +323,7 @@ public partial class App : System.Windows.Application
         _isExiting = true;
 
         _ipcCts?.Cancel();
+        _updateLoopCts?.Cancel();
         _mainWindow?.CloseQuickSwitcher();
         _mainWindow?.CloseCustomizeWindow();
         _tray?.Dispose();

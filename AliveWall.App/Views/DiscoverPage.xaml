@@ -5,32 +5,57 @@
              xmlns:helpers="clr-namespace:AliveWall.App.Helpers">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24,18,24,24" HorizontalAlignment="Stretch">
-            <DockPanel Margin="0,0,0,18">
+            <!-- Balanced Page Header -->
+            <DockPanel Margin="0,0,0,16">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button Appearance="Secondary" Height="36" CornerRadius="7" Padding="14,0" Margin="0,0,8,0"
-                               Click="OpenGitHub_Click">
+                    <ui:Button x:Name="SubmitBtn" Appearance="Primary" Foreground="White" Height="36"
+                               CornerRadius="7" Padding="15,0" Margin="0,0,8,0"
+                               ToolTip="Upload and share your own live wallpaper with every AliveWall user"
+                               Click="SubmitWallpaper_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:SymbolIcon Symbol="Open20" Margin="0,0,6,0" />
-                            <TextBlock Text="GitHub Repo" />
+                            <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="16" Foreground="White" Margin="0,0,7,0" />
+                            <TextBlock Text="Submit Wallpaper" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </ui:Button>
-                    <ui:Button x:Name="RefreshBtn" Appearance="Primary" Foreground="White" Height="36" CornerRadius="7" Padding="15,0"
+                    <ui:Button x:Name="RefreshBtn" Appearance="Secondary" Width="36" Height="36" Padding="0"
+                               BorderThickness="0" BorderBrush="Transparent" CornerRadius="7"
+                               ToolTip="Refresh Discover feed now (also auto-refreshes every 5 minutes)"
                                Click="RefreshBtn_Click">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:SymbolIcon Symbol="ArrowSync20" Foreground="White" Margin="0,0,6,0" />
-                            <TextBlock Text="Check for Packs" Foreground="White" FontWeight="SemiBold" />
-                        </StackPanel>
+                        <ui:SymbolIcon Symbol="ArrowSync20" FontSize="16" />
                     </ui:Button>
                 </StackPanel>
-                <StackPanel>
+
+                <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="Discover" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock x:Name="SubtitleText"
-                               Text="Official &amp; community wallpaper packs from Alive-tech-group/AliveWalls"
+                               Text="Official &amp; community wallpapers • Auto-refreshes every 5 minutes"
                                Style="{StaticResource PageSubtitleStyle}" />
                 </StackPanel>
             </DockPanel>
 
-            <!-- Status / Empty Feed Card -->
+            <!-- Symmetrical Filter Bar: Left Source & Category Pills | Right Search -->
+            <Grid Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" HorizontalAlignment="Left" CornerRadius="8" Padding="3" ClipToBounds="True"
+                        Background="{DynamicResource ControlFillColorSecondaryBrush}" BorderThickness="0">
+                    <ScrollViewer x:Name="FilterScrollViewer"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="FilterPillsPanel" Orientation="Horizontal" />
+                    </ScrollViewer>
+                </Border>
+
+                <ui:TextBox x:Name="SearchBox" Grid.Column="1" Width="244" Height="34" Margin="12,0,0,0"
+                            PlaceholderText="Search community packs..."
+                            Icon="{ui:SymbolIcon Search20}"
+                            TextChanged="SearchBox_TextChanged" />
+            </Grid>
+
+            <!-- Status / Community Invitation Card -->
             <Border x:Name="StatusBanner" CornerRadius="10" Padding="28" Margin="0,4,0,16"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -40,17 +65,33 @@
                         <ui:SymbolIcon x:Name="StatusIcon" Symbol="CompassNorthwest24" FontSize="28"
                                        Foreground="{DynamicResource SystemAccentColorSecondaryBrush}" />
                     </Border>
-                    <TextBlock x:Name="StatusTitle" Text="Checking AliveWalls Catalog..."
+                    <TextBlock x:Name="StatusTitle" Text="Loading Discover Feed..."
                                FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                     <TextBlock x:Name="StatusSubtitle"
-                               Text="Fetching discover/wallpapers.json from github.com/Alive-tech-group/AliveWalls..."
+                               Text="Connecting to official &amp; community wallpaper submissions on GitHub..."
                                Style="{StaticResource CardSubtitleStyle}" FontSize="12.5"
                                TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                    <StackPanel x:Name="EmptyActionRow" Orientation="Horizontal" HorizontalAlignment="Center"
+                                Margin="0,16,0,0" Visibility="Collapsed">
+                        <ui:Button Appearance="Primary" Foreground="White" CornerRadius="7" Padding="18,8"
+                                   Margin="0,0,8,0" Click="SubmitWallpaper_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="16" Foreground="White" Margin="0,0,7,0" />
+                                <TextBlock Text="Be the First to Submit" Foreground="White" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button Appearance="Secondary" CornerRadius="7" Padding="14,8" Click="OpenGitHub_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Open20" Margin="0,0,6,0" />
+                                <TextBlock Text="View on GitHub" />
+                            </StackPanel>
+                        </ui:Button>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Remote Wallpaper Grid -->
-            <helpers:AnimatedResponsiveGridPanel x:Name="RemoteCardsPanel" MinItemWidth="260" MaxItemWidth="380"
+            <!-- Responsive Remote Wallpaper Grid -->
+            <helpers:AnimatedResponsiveGridPanel x:Name="RemoteCardsPanel" MinItemWidth="255" MaxItemWidth="370"
                                                  AspectRatio="1.7778" Spacing="16" Margin="0,0,0,12" />
         </StackPanel>
     </ScrollViewer>

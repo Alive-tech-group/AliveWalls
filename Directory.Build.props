@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Compatible with Git SHA-256 repositories on .NET 8 SDK -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+</Project>

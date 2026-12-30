@@ -652,7 +652,7 @@
                                         </Border>
                                     </StackPanel>
                                     <TextBlock x:Name="UpdateDetailText"
-                                               Text="Strictly verifies this build and any update against releases.txt SHA-256 on GitHub"
+                                               Text="Auto-checks GitHub every 4 hours • Strictly verifies SHA-256 against releases.txt"
                                                Style="{StaticResource CardSubtitleStyle}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </StackPanel>

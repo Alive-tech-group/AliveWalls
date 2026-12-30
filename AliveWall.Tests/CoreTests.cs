@@ -456,4 +456,62 @@ public class CoreTests
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
     }
+
+    [Fact]
+    public void DiscoverService_ParsesCommunityIssueAndBlocksUnsafeExecutables()
+    {
+        // Safe community submission with GitHub form sections + drag-and-drop preview
+        string body = """
+            ### Wallpaper Title
+            Cosmic Drift
+
+            ### Author
+            @star_creator
+
+            ### Category
+            Space & Sci-Fi
+
+            ### Format
+            WEB
+
+            ### Description
+            Glowing nebula clouds reacting to mouse movement.
+
+            ### Download URL or Attachment (.zip, .mp4, .gif, .png, .jpg)
+            [CosmicDrift.zip](https://github.com/user-attachments/files/12345/CosmicDrift.zip)
+
+            ### Preview Image (optional)
+            ![preview](https://github.com/user-attachments/assets/abc-123-def)
+            """;
+
+        var entry = DiscoverService.ParseCommunitySubmission(
+            42,
+            "[Wallpaper] Cosmic Drift",
+            body,
+            "star_creator",
+            "https://github.com/Alive-tech-group/AliveWalls/issues/42",
+            DateTime.UtcNow);
+
+        Assert.NotNull(entry);
+        Assert.Equal("Cosmic Drift", entry!.Title);
+        Assert.Equal("@star_creator", entry.Author);
+        Assert.Equal(WallpaperCategories.SpaceSciFi, entry.Category);
+        Assert.Equal("WEB", entry.TypeLabel);
+        Assert.True(entry.IsCommunity);
+        Assert.Equal("https://github.com/user-attachments/files/12345/CosmicDrift.zip", entry.DownloadUrl);
+        Assert.Equal("https://github.com/user-attachments/assets/abc-123-def", entry.PreviewUrl);
+
+        // Strict security filter: executables MUST be blocked!
+        Assert.False(DiscoverService.IsSafeDownloadUrl("https://evil.example/malware.exe"));
+        Assert.False(DiscoverService.IsSafeDownloadUrl("https://evil.example/payload.bat"));
+        Assert.False(DiscoverService.IsSafeDownloadUrl("https://evil.example/script.ps1"));
+        Assert.False(DiscoverService.IsSafeDownloadUrl("http://insecure.example/pack.zip"));
+        Assert.True(DiscoverService.IsSafeDownloadUrl("https://example.com/scene.zip"));
+        Assert.True(DiscoverService.IsSafeDownloadUrl("https://example.com/loop.mp4"));
+
+        // Malicious community issue linking an .exe must be rejected completely
+        string unsafeBody = "### Wallpaper Title\nBad Pack\n### Download URL\nhttps://evil.example/trojan.exe";
+        var rejected = DiscoverService.ParseCommunitySubmission(99, "Bad Pack", unsafeBody, "baduser", "https://github.com/x/99", DateTime.UtcNow);
+        Assert.Null(rejected);
+    }
 }

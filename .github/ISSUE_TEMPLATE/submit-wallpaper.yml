@@ -1,0 +1,82 @@
+name: Submit Wallpaper to Discover
+description: Share your live wallpaper with every AliveWall user — it appears automatically in Discover!
+title: "[Wallpaper] "
+labels: ["discover"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Share a Wallpaper with the AliveWall Community
+        Once submitted, your wallpaper appears **automatically** inside AliveWall's **Discover** tab!
+        - Supported files: `.zip` (AliveWall/Lively web package), `.mp4`, `.webm`, `.mkv`, `.gif`, `.webp`, `.png`, `.jpg`
+        - Executable files (`.exe`, `.bat`, `.ps1`, etc.) are automatically blocked for user safety.
+        - Tip: You can **drag & drop** your `.zip` or preview screenshot directly into the fields below and GitHub will host it for free.
+
+  - type: input
+    id: title
+    attributes:
+      label: Wallpaper Title
+      placeholder: e.g. Neon Horizon 3D
+    validations:
+      required: true
+
+  - type: input
+    id: author
+    attributes:
+      label: Author
+      placeholder: Your name or @handle (optional — defaults to your GitHub username)
+    validations:
+      required: false
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Space & Sci-Fi
+        - Nature & Ambient
+        - Abstract & Fluid
+        - 3D & Interactive
+        - Audio & HUD
+        - Cyber & Retro
+    validations:
+      required: true
+
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options:
+        - WEB
+        - VIDEO
+        - GIF
+        - PHOTO
+        - 3D
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      placeholder: Briefly describe what your wallpaper looks like and how it reacts to mouse or audio.
+    validations:
+      required: true
+
+  - type: textarea
+    id: download
+    attributes:
+      label: Download URL or Attachment (.zip, .mp4, .gif, .png, .jpg)
+      description: Drag and drop your wallpaper file here, or paste a direct HTTPS download link.
+      placeholder: https://... or drag & drop your .zip / .mp4 file here
+    validations:
+      required: true
+
+  - type: textarea
+    id: preview
+    attributes:
+      label: Preview Image (optional)
+      description: Drag and drop a 16:9 screenshot preview here so your card stands out in Discover.
+      placeholder: Drag & drop a .jpg / .png screenshot here
+    validations:
+      required: false

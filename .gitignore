@@ -19,6 +19,8 @@ AliveWall.App/Assets/Plugins/mpv/
 *.log
 *.tmp
 *.zip
+.firebase/
+firebase-debug*.log
 
 # Android build outputs
 android/.gradle/

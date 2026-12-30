@@ -53,7 +53,7 @@ public sealed class AppServices
         SystemBackdropOverride = new SystemBackdropOverrideService();
         ResourceMonitor = new ResourceMonitorService();
         Backup = new SettingsBackupService(Settings);
-        Discover = new DiscoverService();
+        Discover = new DiscoverService(Settings.AppDataDirectory);
         Screensaver = new ScreensaverService(() => Settings.Current);
         SystemSync = new SystemWallpaperSyncService(Settings);
         ShortcutIcons = new ShortcutIconSyncService(Settings.AppDataDirectory);

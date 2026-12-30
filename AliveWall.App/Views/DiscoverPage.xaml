@@ -10,11 +10,11 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button x:Name="SubmitBtn" Appearance="Primary" Foreground="White" Height="36"
                                CornerRadius="7" Padding="15,0" Margin="0,0,8,0"
-                               ToolTip="Upload and share your own live wallpaper with every AliveWall user"
+                               ToolTip="Upload and share a wallpaper directly from AliveWall — no account required"
                                Click="SubmitWallpaper_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="16" Foreground="White" Margin="0,0,7,0" />
-                            <TextBlock Text="Submit Wallpaper" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Text="Upload Wallpaper" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </ui:Button>
                     <ui:Button x:Name="RefreshBtn" Appearance="Secondary" Width="36" Height="36" Padding="0"
@@ -28,7 +28,7 @@
                 <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="Discover" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock x:Name="SubtitleText"
-                               Text="Official &amp; community wallpapers • Auto-refreshes every 5 minutes"
+                               Text="Official &amp; community wallpapers • Upload directly with no account • Auto-refreshes every 5 min"
                                Style="{StaticResource PageSubtitleStyle}" />
                 </StackPanel>
             </DockPanel>
@@ -68,7 +68,7 @@
                     <TextBlock x:Name="StatusTitle" Text="Loading Discover Feed..."
                                FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                     <TextBlock x:Name="StatusSubtitle"
-                               Text="Connecting to official &amp; community wallpaper submissions on GitHub..."
+                               Text="Connecting to AliveWall Discover live community catalog..."
                                Style="{StaticResource CardSubtitleStyle}" FontSize="12.5"
                                TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0" />
                     <StackPanel x:Name="EmptyActionRow" Orientation="Horizontal" HorizontalAlignment="Center"
@@ -77,7 +77,7 @@
                                    Margin="0,0,8,0" Click="SubmitWallpaper_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="16" Foreground="White" Margin="0,0,7,0" />
-                                <TextBlock Text="Be the First to Submit" Foreground="White" FontWeight="SemiBold" />
+                                <TextBlock Text="Upload First Wallpaper" Foreground="White" FontWeight="SemiBold" />
                             </StackPanel>
                         </ui:Button>
                         <ui:Button Appearance="Secondary" CornerRadius="7" Padding="14,8" Click="OpenGitHub_Click">

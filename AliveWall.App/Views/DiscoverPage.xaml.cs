@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -9,6 +9,7 @@ using AliveWall.App.Helpers;
 using AliveWall.App.Services;
 using AliveWall.Core.Models;
 using AliveWall.Core.Services;
+using Microsoft.Win32;
 using Wpf.Ui.Controls;
 
 namespace AliveWall.App.Views;
@@ -124,7 +125,7 @@ public partial class DiscoverPage : UserControl
     }
 
     private void SubmitWallpaper_Click(object sender, RoutedEventArgs e) =>
-        ShowSubmitWallpaperDialog();
+        ShowDirectUploadDialog();
 
     private async Task LoadCatalogAsync(bool silent)
     {
@@ -140,7 +141,7 @@ public partial class DiscoverPage : UserControl
             StatusBanner.Visibility = Visibility.Visible;
             EmptyActionRow.Visibility = Visibility.Collapsed;
             StatusTitle.Text = "Loading Discover Feed...";
-            StatusSubtitle.Text = "Fetching official packs & community submissions from Alive-tech-group/AliveWalls...";
+            StatusSubtitle.Text = "Fetching live community & official wallpaper packs...";
         }
 
         var result = await _services.Discover.FetchCatalogAsync(ct);
@@ -156,9 +157,9 @@ public partial class DiscoverPage : UserControl
             RemoteCardsPanel.ResetTracking();
             StatusBanner.Visibility = Visibility.Visible;
             EmptyActionRow.Visibility = Visibility.Visible;
-            StatusTitle.Text = result.HasPublishedFeed ? "Community Discover is Open!" : "Could Not Reach GitHub";
+            StatusTitle.Text = result.HasPublishedFeed ? "Community Discover is Live!" : "Could Not Reach Discover";
             StatusSubtitle.Text = result.StatusMessage;
-            SubtitleText.Text = $"Auto-refreshes every 5 min • Last checked {localTime}";
+            SubtitleText.Text = $"Upload directly with no account • Auto-refreshes every 5 min • Checked {localTime}";
             return;
         }
 
@@ -198,7 +199,7 @@ public partial class DiscoverPage : UserControl
             StatusBanner.Visibility = Visibility.Visible;
             EmptyActionRow.Visibility = Visibility.Visible;
             StatusTitle.Text = "No matching wallpapers in this section";
-            StatusSubtitle.Text = "Try another category or submit your own wallpaper to this collection!";
+            StatusSubtitle.Text = "Try another category or upload your own wallpaper directly — no account needed!";
             return;
         }
 
@@ -266,6 +267,10 @@ public partial class DiscoverPage : UserControl
         });
 
         // Top-left Format • Category pill
+        string leftLabel = $"{(string.IsNullOrWhiteSpace(entry.TypeLabel) ? "PACK" : entry.TypeLabel.ToUpperInvariant())} • {entry.Category}";
+        if (!string.IsNullOrWhiteSpace(entry.SizeLabel))
+            leftLabel += $" • {entry.SizeLabel}";
+
         root.Children.Add(new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(182, 10, 14, 26)),
@@ -277,7 +282,7 @@ public partial class DiscoverPage : UserControl
             IsHitTestVisible = false,
             Child = new System.Windows.Controls.TextBlock
             {
-                Text = $"{(string.IsNullOrWhiteSpace(entry.TypeLabel) ? "PACK" : entry.TypeLabel.ToUpperInvariant())} • {entry.Category}",
+                Text = leftLabel,
                 FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brushes.White
@@ -362,29 +367,41 @@ public partial class DiscoverPage : UserControl
         dock.Children.Add(textStack);
         root.Children.Add(dock);
 
+        var menu = new ContextMenu();
+        var copyLink = new System.Windows.Controls.MenuItem { Header = "Copy Download Link" };
+        copyLink.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(entry.DownloadUrl);
+                _mainWindow.ShowToast("Link copied", "Wallpaper download link copied to clipboard.");
+            }
+            catch { }
+        };
+        menu.Items.Add(copyLink);
+
         if (!string.IsNullOrWhiteSpace(entry.SourcePageUrl))
         {
-            var menu = new ContextMenu();
-            var viewSrc = new System.Windows.Controls.MenuItem { Header = "View Submission on GitHub" };
+            var viewSrc = new System.Windows.Controls.MenuItem { Header = "View on GitHub" };
             viewSrc.Click += (_, _) =>
             {
                 try { Process.Start(new ProcessStartInfo(entry.SourcePageUrl) { UseShellExecute = true }); } catch { }
             };
             menu.Items.Add(viewSrc);
-            card.ContextMenu = menu;
         }
+        card.ContextMenu = menu;
 
         card.Child = root;
         return card;
     }
 
-    private void ShowSubmitWallpaperDialog()
+    private void ShowDirectUploadDialog()
     {
         var win = new FluentWindow
         {
-            Title = "Submit Wallpaper to Community Discover",
-            Width = 520,
-            Height = 560,
+            Title = "Upload Wallpaper to Discover",
+            Width = 540,
+            Height = 620,
             Owner = _mainWindow,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
@@ -397,8 +414,151 @@ public partial class DiscoverPage : UserControl
             }
         };
 
+        var uploadableLibrary = _services.Library.Items
+            .Where(w => w.Type != WallpaperType.Application && w.Type != WallpaperType.WebUrl &&
+                        !string.IsNullOrWhiteSpace(w.FolderPath) && Directory.Exists(w.FolderPath))
+            .OrderBy(w => w.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        bool useLibraryMode = false;
+        string? selectedFilePath = null;
+        string? selectedPreviewPath = null;
+        CancellationTokenSource? uploadCts = null;
+
+        // Mode switcher pills
+        var fileModeBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Secondary,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(14, 6, 14, 6),
+            Content = "Upload File"
+        };
+        var libraryModeBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(14, 6, 14, 6),
+            Margin = new Thickness(4, 0, 0, 0),
+            Content = $"From My Library ({uploadableLibrary.Count})",
+            IsEnabled = uploadableLibrary.Count > 0
+        };
+
+        var modeSwitcher = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        modeSwitcher.SetResourceReference(Border.BackgroundProperty, "ControlFillColorSecondaryBrush");
+        var modeStack = new StackPanel { Orientation = Orientation.Horizontal };
+        modeStack.Children.Add(fileModeBtn);
+        modeStack.Children.Add(libraryModeBtn);
+        modeSwitcher.Child = modeStack;
+
+        // File Picker Panel
+        var filePathText = new System.Windows.Controls.TextBlock
+        {
+            Text = "No file selected (.zip, .mp4, .webm, .gif, .png, .jpg, .html — max 200 MB)",
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        filePathText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+
+        var browseFileBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Secondary,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 6, 12, 6),
+            Content = "Browse File..."
+        };
+
+        var filePickerGrid = new Grid { Margin = new Thickness(0, 4, 0, 10) };
+        filePickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        filePickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var fileBoxBorder = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 7, 10, 7),
+            Margin = new Thickness(0, 0, 8, 0),
+            Child = filePathText
+        };
+        fileBoxBorder.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+        fileBoxBorder.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        fileBoxBorder.BorderThickness = new Thickness(1);
+        Grid.SetColumn(fileBoxBorder, 0);
+        Grid.SetColumn(browseFileBtn, 1);
+        filePickerGrid.Children.Add(fileBoxBorder);
+        filePickerGrid.Children.Add(browseFileBtn);
+
+        var previewPathText = new System.Windows.Controls.TextBlock
+        {
+            Text = "Optional 16:9 preview image (.png, .jpg, .webp, .gif)",
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        previewPathText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+
+        var browsePrevBtn = new Wpf.Ui.Controls.Button
+        {
+            Appearance = ControlAppearance.Secondary,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 6, 12, 6),
+            Content = "Browse Preview..."
+        };
+
+        var previewPickerGrid = new Grid { Margin = new Thickness(0, 4, 0, 10) };
+        previewPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        previewPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var prevBoxBorder = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 7, 10, 7),
+            Margin = new Thickness(0, 0, 8, 0),
+            Child = previewPathText
+        };
+        prevBoxBorder.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+        prevBoxBorder.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        prevBoxBorder.BorderThickness = new Thickness(1);
+        Grid.SetColumn(prevBoxBorder, 0);
+        Grid.SetColumn(browsePrevBtn, 1);
+        previewPickerGrid.Children.Add(prevBoxBorder);
+        previewPickerGrid.Children.Add(browsePrevBtn);
+
+        var fileModePanel = new StackPanel();
+        fileModePanel.Children.Add(MakeFieldLabel("Wallpaper File"));
+        fileModePanel.Children.Add(filePickerGrid);
+        fileModePanel.Children.Add(MakeFieldLabel("Preview Thumbnail (optional)"));
+        fileModePanel.Children.Add(previewPickerGrid);
+
+        // Library Picker Panel
+        var libraryCombo = new ComboBox
+        {
+            Margin = new Thickness(0, 4, 0, 10),
+            DisplayMemberPath = "Title",
+            ItemsSource = uploadableLibrary
+        };
+        var libraryHint = new System.Windows.Controls.TextBlock
+        {
+            Text = "AliveWall will automatically pack this wallpaper as a safe .zip and attach its preview image.",
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        libraryHint.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+
+        var libraryModePanel = new StackPanel { Visibility = Visibility.Collapsed };
+        libraryModePanel.Children.Add(MakeFieldLabel("Choose Wallpaper from Your Library"));
+        libraryModePanel.Children.Add(libraryCombo);
+        libraryModePanel.Children.Add(libraryHint);
+
+        // Shared metadata fields
         var titleBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "e.g. Neon Horizon 3D", Margin = new Thickness(0, 4, 0, 10) };
-        var authorBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Your name or @handle (optional)", Margin = new Thickness(0, 4, 0, 10) };
+        var authorBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Your nickname or @handle (optional — defaults to Anonymous)", Margin = new Thickness(0, 4, 0, 10) };
 
         var catCombo = new ComboBox { Margin = new Thickness(0, 4, 8, 10) };
         foreach (var c in WallpaperCategories.StandardCategories) catCombo.Items.Add(c);
@@ -421,17 +581,36 @@ public partial class DiscoverPage : UserControl
         metaGrid.Children.Add(catStack);
         metaGrid.Children.Add(fmtStack);
 
-        var descBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Short description of your scene...", Margin = new Thickness(0, 4, 0, 10) };
-        var dlBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Direct HTTPS link (.zip / .mp4 / .gif / image) — or leave blank to drag & drop on GitHub", Margin = new Thickness(0, 4, 0, 10) };
-        var prevBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Optional 16:9 preview image URL — or drag & drop on GitHub", Margin = new Thickness(0, 4, 0, 12) };
+        var descBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Short description of your scene (optional)...", Margin = new Thickness(0, 4, 0, 10) };
 
-        var submitBtn = new Wpf.Ui.Controls.Button
+        // Live Upload Progress Area
+        var progressPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 10) };
+        var progressLabel = new System.Windows.Controls.TextBlock
+        {
+            Text = "Preparing upload...",
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        var progressBar = new ProgressBar { Height = 6, Minimum = 0, Maximum = 100, Value = 0 };
+        progressPanel.Children.Add(progressLabel);
+        progressPanel.Children.Add(progressBar);
+
+        var errorText = new System.Windows.Controls.TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+
+        var uploadBtn = new Wpf.Ui.Controls.Button
         {
             Appearance = ControlAppearance.Primary,
             Foreground = Brushes.White,
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(18, 8, 18, 8),
-            Content = "Publish on GitHub Discover"
+            Content = "Upload & Publish Now"
         };
         var cancelBtn = new Wpf.Ui.Controls.Button
         {
@@ -442,67 +621,234 @@ public partial class DiscoverPage : UserControl
             Content = "Cancel"
         };
 
-        submitBtn.Click += (_, _) =>
+        void SyncLibrarySelection()
         {
-            var url = DiscoverService.BuildSubmissionUrl(
-                titleBox.Text,
-                authorBox.Text,
-                catCombo.SelectedItem as string,
-                formatCombo.SelectedItem as string,
-                descBox.Text,
-                dlBox.Text,
-                prevBox.Text);
+            if (libraryCombo.SelectedItem is not WallpaperItem item) return;
+            titleBox.Text = item.Title;
+            if (!string.IsNullOrWhiteSpace(item.Description))
+                descBox.Text = item.Description;
+            int catIdx = catCombo.Items.IndexOf(item.Category);
+            if (catIdx >= 0) catCombo.SelectedIndex = catIdx;
+            string fmt = item.Type switch
+            {
+                WallpaperType.Video => "VIDEO",
+                WallpaperType.Gif => "GIF",
+                WallpaperType.Image => "PHOTO",
+                _ => "WEB"
+            };
+            int fmtIdx = formatCombo.Items.IndexOf(fmt);
+            if (fmtIdx >= 0) formatCombo.SelectedIndex = fmtIdx;
+        }
+
+        libraryCombo.SelectionChanged += (_, _) => SyncLibrarySelection();
+
+        fileModeBtn.Click += (_, _) =>
+        {
+            useLibraryMode = false;
+            fileModeBtn.Appearance = ControlAppearance.Secondary;
+            libraryModeBtn.Appearance = ControlAppearance.Transparent;
+            fileModePanel.Visibility = Visibility.Visible;
+            libraryModePanel.Visibility = Visibility.Collapsed;
+            errorText.Visibility = Visibility.Collapsed;
+        };
+
+        libraryModeBtn.Click += (_, _) =>
+        {
+            useLibraryMode = true;
+            fileModeBtn.Appearance = ControlAppearance.Transparent;
+            libraryModeBtn.Appearance = ControlAppearance.Secondary;
+            fileModePanel.Visibility = Visibility.Collapsed;
+            libraryModePanel.Visibility = Visibility.Visible;
+            errorText.Visibility = Visibility.Collapsed;
+            if (libraryCombo.SelectedIndex < 0 && uploadableLibrary.Count > 0)
+                libraryCombo.SelectedIndex = 0;
+            else
+                SyncLibrarySelection();
+        };
+
+        browseFileBtn.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Select Wallpaper File to Upload",
+                Filter = "Supported Wallpapers|*.zip;*.mp4;*.webm;*.mkv;*.mov;*.m4v;*.avi;*.gif;*.webp;*.png;*.jpg;*.jpeg;*.html;*.htm|ZIP Packages|*.zip|Videos & GIFs|*.mp4;*.webm;*.mkv;*.mov;*.gif;*.webp|Images|*.png;*.jpg;*.jpeg;*.bmp"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            selectedFilePath = dlg.FileName;
+            var fi = new FileInfo(selectedFilePath);
+            filePathText.Text = $"{fi.Name} ({DiscoverService.FormatSize(fi.Length)})";
+            filePathText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+
+            if (string.IsNullOrWhiteSpace(titleBox.Text))
+                titleBox.Text = Path.GetFileNameWithoutExtension(selectedFilePath).Replace('_', ' ').Replace('-', ' ');
+
+            var inferred = DiscoverService.InferTypeLabelFromFile(selectedFilePath);
+            int idx = formatCombo.Items.IndexOf(inferred);
+            if (idx >= 0) formatCombo.SelectedIndex = idx;
+            errorText.Visibility = Visibility.Collapsed;
+        };
+
+        browsePrevBtn.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Select Preview Image",
+                Filter = "Images & GIFs|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            selectedPreviewPath = dlg.FileName;
+            var fi = new FileInfo(selectedPreviewPath);
+            previewPathText.Text = $"{fi.Name} ({DiscoverService.FormatSize(fi.Length)})";
+            previewPathText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            errorText.Visibility = Visibility.Collapsed;
+        };
+
+        void SetInputsEnabled(bool enabled)
+        {
+            fileModeBtn.IsEnabled = enabled;
+            libraryModeBtn.IsEnabled = enabled && uploadableLibrary.Count > 0;
+            browseFileBtn.IsEnabled = enabled;
+            browsePrevBtn.IsEnabled = enabled;
+            libraryCombo.IsEnabled = enabled;
+            titleBox.IsEnabled = enabled;
+            authorBox.IsEnabled = enabled;
+            catCombo.IsEnabled = enabled;
+            formatCombo.IsEnabled = enabled;
+            descBox.IsEnabled = enabled;
+            uploadBtn.IsEnabled = enabled;
+        }
+
+        uploadBtn.Click += async (_, _) =>
+        {
+            errorText.Visibility = Visibility.Collapsed;
+            string? tempPackedZip = null;
 
             try
             {
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                string? fileToUpload;
+                string? previewToUpload;
+
+                if (useLibraryMode)
+                {
+                    if (libraryCombo.SelectedItem is not WallpaperItem libItem)
+                        throw new InvalidOperationException("Please select a wallpaper from your Library.");
+
+                    SetInputsEnabled(false);
+                    progressPanel.Visibility = Visibility.Visible;
+                    progressLabel.Text = "Packing wallpaper into a safe .zip...";
+                    progressBar.Value = 3;
+
+                    var packed = await Task.Run(() => DiscoverService.PackageLibraryWallpaperForUpload(libItem));
+                    tempPackedZip = packed.ZipPath;
+                    fileToUpload = packed.ZipPath;
+                    previewToUpload = packed.PreviewPath;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(selectedFilePath))
+                        throw new InvalidOperationException("Please choose a wallpaper file to upload first.");
+                    fileToUpload = selectedFilePath;
+                    previewToUpload = selectedPreviewPath;
+                    SetInputsEnabled(false);
+                    progressPanel.Visibility = Visibility.Visible;
+                }
+
+                uploadCts = new CancellationTokenSource();
+                var req = new DiscoverUploadRequest
+                {
+                    Title = titleBox.Text,
+                    Author = authorBox.Text,
+                    Category = catCombo.SelectedItem as string ?? WallpaperCategories.AbstractFluid,
+                    TypeLabel = formatCombo.SelectedItem as string ?? "WEB",
+                    Description = descBox.Text,
+                    LocalWallpaperFilePath = fileToUpload,
+                    LocalPreviewImagePath = previewToUpload
+                };
+
+                var progress = new Progress<DiscoverUploadProgress>(p =>
+                {
+                    progressBar.Value = p.Percent;
+                    progressLabel.Text = p.Status;
+                });
+
+                var published = await _services.Discover.UploadAndPublishAsync(req, progress, uploadCts.Token);
+
                 _mainWindow.ShowToast(
-                    "Opened GitHub Submission",
-                    "Attach your file (if needed) and submit — it appears automatically in Discover!",
-                    SymbolRegular.CloudArrowUp24);
+                    "Published to Discover!",
+                    $"\"{published.Title}\" is now live for every AliveWall user.",
+                    SymbolRegular.CheckmarkCircle24);
+
                 win.Close();
+                _ = LoadCatalogAsync(silent: false);
+            }
+            catch (OperationCanceledException)
+            {
+                progressPanel.Visibility = Visibility.Collapsed;
+                SetInputsEnabled(true);
             }
             catch (Exception ex)
             {
-                _mainWindow.ShowToast("Could not open browser", ex.Message, SymbolRegular.ErrorCircle24);
+                progressPanel.Visibility = Visibility.Collapsed;
+                errorText.Text = ex.Message;
+                errorText.Visibility = Visibility.Visible;
+                SetInputsEnabled(true);
+            }
+            finally
+            {
+                uploadCts?.Dispose();
+                uploadCts = null;
+                if (!string.IsNullOrWhiteSpace(tempPackedZip))
+                {
+                    try { File.Delete(tempPackedZip); } catch { }
+                }
             }
         };
-        cancelBtn.Click += (_, _) => win.Close();
 
-        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
+        cancelBtn.Click += (_, _) =>
+        {
+            uploadCts?.Cancel();
+            win.Close();
+        };
+
+        win.Closing += (_, _) => uploadCts?.Cancel();
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
         btnRow.Children.Add(cancelBtn);
-        btnRow.Children.Add(submitBtn);
+        btnRow.Children.Add(uploadBtn);
 
         var body = new StackPanel { Margin = new Thickness(24, 34, 24, 20) };
         body.Children.Add(new System.Windows.Controls.TextBlock
         {
-            Text = "Submit to Community Discover",
+            Text = "Upload to Community Discover",
             FontFamily = (FontFamily)FindResource("FluentDisplayFont"),
             FontSize = 20,
             FontWeight = FontWeights.SemiBold
         });
         body.Children.Add(new System.Windows.Controls.TextBlock
         {
-            Text = "Anyone can share a wallpaper! Submitting opens a pre-filled GitHub form — drag & drop your .zip/.mp4/image and it appears live in Discover automatically.",
+            Text = "Share directly from AliveWall — no account or login required. Executables are automatically blocked for safety.",
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
-            Margin = new Thickness(0, 3, 0, 14)
+            Margin = new Thickness(0, 3, 0, 12)
         });
+        body.Children.Add(modeSwitcher);
+        body.Children.Add(fileModePanel);
+        body.Children.Add(libraryModePanel);
         body.Children.Add(MakeFieldLabel("Wallpaper Title"));
         body.Children.Add(titleBox);
-        body.Children.Add(MakeFieldLabel("Author / Handle"));
+        body.Children.Add(MakeFieldLabel("Creator Name (optional)"));
         body.Children.Add(authorBox);
         body.Children.Add(metaGrid);
-        body.Children.Add(MakeFieldLabel("Description"));
+        body.Children.Add(MakeFieldLabel("Description (optional)"));
         body.Children.Add(descBox);
-        body.Children.Add(MakeFieldLabel("Download Link (or attach on GitHub)"));
-        body.Children.Add(dlBox);
-        body.Children.Add(MakeFieldLabel("Preview Screenshot URL (optional)"));
-        body.Children.Add(prevBox);
+        body.Children.Add(progressPanel);
+        body.Children.Add(errorText);
         body.Children.Add(btnRow);
 
-        win.Content = body;
+        win.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body };
         win.Loaded += (_, _) => titleBox.Focus();
         win.ShowDialog();
     }

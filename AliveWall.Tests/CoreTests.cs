@@ -514,4 +514,90 @@ public class CoreTests
         var rejected = DiscoverService.ParseCommunitySubmission(99, "Bad Pack", unsafeBody, "baduser", "https://github.com/x/99", DateTime.UtcNow);
         Assert.Null(rejected);
     }
+
+    [Fact]
+    public void DiscoverService_ParsesFirestoreDocumentsAndBlocksUnsafeZipUploads()
+    {
+        string firestoreJson = """
+        [
+          {
+            "document": {
+              "name": "projects/alivewall-discover/databases/(default)/documents/discover_wallpapers/wp_1001_abcdef",
+              "fields": {
+                "title": { "stringValue": "Neon Rain City" },
+                "author": { "stringValue": "Mas_7er" },
+                "category": { "stringValue": "Cyber & Retro" },
+                "typeLabel": { "stringValue": "WEB" },
+                "description": { "stringValue": "Interactive neon reflections." },
+                "downloadUrl": { "stringValue": "https://files.catbox.moe/neonrain.zip" },
+                "previewUrl": { "stringValue": "https://files.catbox.moe/neonrain.jpg" },
+                "sizeBytes": { "integerValue": "4194304" },
+                "uid": { "stringValue": "anon-uid-1" },
+                "hidden": { "booleanValue": false },
+                "createdAt": { "timestampValue": "2026-12-30T11:10:00Z" }
+              }
+            }
+          },
+          {
+            "document": {
+              "name": "projects/alivewall-discover/databases/(default)/documents/discover_wallpapers/wp_hidden",
+              "fields": {
+                "title": { "stringValue": "Moderated Out" },
+                "downloadUrl": { "stringValue": "https://files.catbox.moe/hidden.zip" },
+                "hidden": { "booleanValue": true }
+              }
+            }
+          },
+          {
+            "document": {
+              "name": "projects/alivewall-discover/databases/(default)/documents/discover_wallpapers/wp_bad_exe",
+              "fields": {
+                "title": { "stringValue": "Bad Exe" },
+                "downloadUrl": { "stringValue": "https://files.catbox.moe/malware.exe" },
+                "hidden": { "booleanValue": false }
+              }
+            }
+          }
+        ]
+        """;
+
+        var items = DiscoverService.ParseFirestoreRunQueryJson(firestoreJson);
+        Assert.Single(items);
+        Assert.Equal("wp_1001_abcdef", items[0].Id);
+        Assert.Equal("Neon Rain City", items[0].Title);
+        Assert.Equal("Mas_7er", items[0].Author);
+        Assert.Equal(WallpaperCategories.CyberRetro, items[0].Category);
+        Assert.Equal("4.0 MB", items[0].SizeLabel);
+        Assert.True(items[0].IsCommunity);
+
+        // Verify local upload ZIP safety scanner allows HTML+JS web wallpapers and blocks hidden .exe payloads
+        var tmpDir = Path.Combine(Path.GetTempPath(), "AliveWall-ZipSafety-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var safeZip = Path.Combine(tmpDir, "safe.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(safeZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry("index.html").Open())) w.Write("<h1>OK</h1>");
+                using (var w = new StreamWriter(z.CreateEntry("scene.js").Open())) w.Write("console.log('ok');");
+            }
+            DiscoverService.ValidateUploadFile(safeZip, isPreviewImage: false);
+
+            var badZip = Path.Combine(tmpDir, "bad.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(badZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry("index.html").Open())) w.Write("<h1>Hi</h1>");
+                using (var w = new StreamWriter(z.CreateEntry("payload.exe").Open())) w.Write("MZ");
+            }
+            Assert.Throws<InvalidOperationException>(() => DiscoverService.ValidateUploadFile(badZip, isPreviewImage: false));
+
+            var exeFile = Path.Combine(tmpDir, "evil.exe");
+            File.WriteAllText(exeFile, "MZ");
+            Assert.Throws<InvalidOperationException>(() => DiscoverService.ValidateUploadFile(exeFile, isPreviewImage: false));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
+    }
 }

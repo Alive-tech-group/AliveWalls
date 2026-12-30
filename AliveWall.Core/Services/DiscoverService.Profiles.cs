@@ -56,6 +56,30 @@ public sealed partial class DiscoverService
     private readonly SemaphoreSlim _googleAuthLock = new(1, 1);
     private GoogleCreatorSession? _googleSession;
 
+    public bool IsAdminModerator => _googleSession is { IsValid: true } s && IsAdminJwt(s.IdToken);
+
+    private static bool IsAdminJwt(string? idToken)
+    {
+        if (string.IsNullOrWhiteSpace(idToken)) return false;
+        try
+        {
+            var parts = idToken.Split('.');
+            if (parts.Length < 2) return false;
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(payload));
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            bool verified = root.TryGetProperty("email_verified", out var v) && v.ValueKind == JsonValueKind.True;
+            string email = root.TryGetProperty("email", out var e) ? (e.GetString() ?? "") : "";
+            return verified && string.Equals(email, "eng.anas.rabie@gmail.com", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public CreatorAuthState CurrentCreator => _googleSession is { IsValid: true } s
         ? new CreatorAuthState(
             true,
@@ -395,7 +419,7 @@ public sealed partial class DiscoverService
 
         using var resp = await Http.SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Could not delete wallpaper (HTTP {(int)resp.StatusCode}). You can only delete wallpapers you published with this Google account.");
+            throw new InvalidOperationException($"Could not delete wallpaper (HTTP {(int)resp.StatusCode}). You can only delete wallpapers you published with this Google account or as an admin.");
     }
 
     private async Task<GoogleCreatorSession?> EnsureValidGoogleSessionAsync(CancellationToken ct)

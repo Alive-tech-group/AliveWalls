@@ -482,12 +482,17 @@ public partial class DiscoverPage : UserControl
         };
         menu.Items.Add(copyLink);
 
-        if (!string.IsNullOrWhiteSpace(entry.AuthorUid) &&
-            _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
-            string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal))
+        bool isOwner = !string.IsNullOrWhiteSpace(entry.AuthorUid) &&
+                       _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
+                       string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal);
+        bool isAdmin = entry.IsCommunity && _services.Discover.IsAdminModerator;
+        if (isOwner || isAdmin)
         {
             menu.Items.Add(new Separator());
-            var deleteMenu = new System.Windows.Controls.MenuItem { Header = "Delete My Upload" };
+            var deleteMenu = new System.Windows.Controls.MenuItem
+            {
+                Header = isOwner ? "Delete My Upload" : "Delete from Discover (Admin)"
+            };
             deleteMenu.Click += async (_, _) => await ConfirmAndDeleteMyUploadAsync(entry);
             menu.Items.Add(deleteMenu);
         }

@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -91,6 +92,7 @@ fun DiscoverBottomSheet(
     downloadingId: String?,
     uploadProgress: DiscoverUploadProgress?,
     localLibrary: List<WallpaperItem>,
+    initialUploadWallpaper: WallpaperItem? = null,
     onRefresh: () -> Unit,
     onOpenGitHub: () -> Unit,
     onDownloadEntry: (DiscoverWallpaperEntry) -> Unit,
@@ -101,7 +103,7 @@ fun DiscoverBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalAliveHaptics.current
 
-    var uploadMode by remember { mutableStateOf(false) }
+    var uploadMode by remember(initialUploadWallpaper) { mutableStateOf(initialUploadWallpaper != null) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilterKey by remember { mutableStateOf("all") }
 
@@ -219,6 +221,7 @@ fun DiscoverBottomSheet(
             if (uploadMode) {
                 DiscoverUploadPanel(
                     localLibrary = localLibrary,
+                    initialWallpaper = initialUploadWallpaper,
                     uploadProgress = uploadProgress,
                     onUpload = { req ->
                         onUpload(req) {
@@ -518,6 +521,7 @@ private fun DiscoverCard(
 @Composable
 private fun DiscoverUploadPanel(
     localLibrary: List<WallpaperItem>,
+    initialWallpaper: WallpaperItem? = null,
     uploadProgress: DiscoverUploadProgress?,
     onUpload: (DiscoverUploadRequest) -> Unit
 ) {
@@ -526,14 +530,22 @@ private fun DiscoverUploadPanel(
         localLibrary.filter { it.type != WallpaperType.WEB_URL }
     }
 
-    var useLibraryMode by remember { mutableStateOf(uploadableLibrary.isNotEmpty()) }
-    var selectedLibItem by remember(uploadableLibrary) { mutableStateOf(uploadableLibrary.firstOrNull()) }
+    var useLibraryMode by remember(initialWallpaper, uploadableLibrary) {
+        mutableStateOf(initialWallpaper != null || uploadableLibrary.isNotEmpty())
+    }
+    var selectedLibItem by remember(initialWallpaper, uploadableLibrary) {
+        mutableStateOf(
+            initialWallpaper?.takeIf { it.type != WallpaperType.WEB_URL }
+                ?: uploadableLibrary.firstOrNull()
+        )
+    }
     var pickedFileUri by remember { mutableStateOf<Uri?>(null) }
     var pickedPreviewUri by remember { mutableStateOf<Uri?>(null) }
 
     var title by remember(useLibraryMode, selectedLibItem) {
         mutableStateOf(if (useLibraryMode) selectedLibItem?.title.orEmpty() else "")
     }
+    var publishAnonymously by remember { mutableStateOf(false) }
     var author by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DiscoverService.STANDARD_CATEGORIES.first()) }
     var description by remember { mutableStateOf("") }
@@ -634,15 +646,58 @@ private fun DiscoverUploadPanel(
             modifier = Modifier.fillMaxWidth()
         )
 
-        OutlinedTextField(
-            value = author,
-            onValueChange = { author = it },
-            enabled = !busy,
-            label = { Text("Author / @handle (optional)") },
-            singleLine = true,
+        Surface(
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
+            color = MaterialTheme.colorScheme.surfaceBright,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(enabled = !busy) {
+                    haptics.tick()
+                    publishAnonymously = !publishAnonymously
+                }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Publish anonymously",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Hide your name and show \"Anonymous\" as creator",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = publishAnonymously,
+                    onCheckedChange = {
+                        if (!busy) {
+                            haptics.tick()
+                            publishAnonymously = it
+                        }
+                    },
+                    enabled = !busy
+                )
+            }
+        }
+
+        if (!publishAnonymously) {
+            OutlinedTextField(
+                value = author,
+                onValueChange = { author = it },
+                enabled = !busy,
+                label = { Text("Author / @handle (optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         Text("Category", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -695,7 +750,7 @@ private fun DiscoverUploadPanel(
                 onUpload(
                     DiscoverUploadRequest(
                         title = title,
-                        author = author,
+                        author = if (publishAnonymously) "Anonymous" else author,
                         category = category,
                         description = description,
                         libraryWallpaper = if (useLibraryMode) selectedLibItem else null,

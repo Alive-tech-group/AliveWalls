@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -57,12 +59,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,6 +119,8 @@ fun GalleryScreen(
     onOpenDiscover: () -> Unit,
     onActivateSystemChooser: () -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
+    onShareWallpaper: (WallpaperItem) -> Unit,
+    onPublishToDiscover: (WallpaperItem) -> Unit,
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onImportImage: () -> Unit,
@@ -128,6 +134,7 @@ fun GalleryScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
+    var actionTarget by remember { mutableStateOf<WallpaperItem?>(null) }
 
     val activeItem = remember(wallpapers, activeWallpaperId) {
         wallpapers.find { it.id == activeWallpaperId } ?: wallpapers.firstOrNull()
@@ -378,6 +385,10 @@ fun GalleryScreen(
                             item = activeItem,
                             isSystemActive = isSystemWallpaperActive,
                             focusModeEnabled = focusModeEnabled,
+                            onCardClick = {
+                                haptics.click()
+                                actionTarget = activeItem
+                            },
                             onCustomize = {
                                 haptics.click()
                                 onSelectWallpaper(activeItem)
@@ -426,7 +437,7 @@ fun GalleryScreen(
                             isFavorite = favoriteIds.contains(item.id),
                             onClick = {
                                 haptics.click()
-                                onSelectWallpaper(item)
+                                actionTarget = item
                             },
                             onLongClick = {
                                 haptics.thud()
@@ -445,6 +456,40 @@ fun GalleryScreen(
                 }
             }
         }
+    }
+
+    actionTarget?.let { item ->
+        val isActive = item.id == activeWallpaperId
+        val isFav = favoriteIds.contains(item.id)
+        WallpaperActionsBottomSheet(
+            item = item,
+            isActive = isActive,
+            isFavorite = isFav,
+            onApply = {
+                actionTarget = null
+                onApplyWallpaper(item)
+            },
+            onCustomize = {
+                actionTarget = null
+                onSelectWallpaper(item)
+            },
+            onPublishToDiscover = {
+                actionTarget = null
+                onPublishToDiscover(item)
+            },
+            onShare = {
+                actionTarget = null
+                onShareWallpaper(item)
+            },
+            onToggleFavorite = {
+                onToggleFavorite(item)
+            },
+            onDelete = {
+                actionTarget = null
+                pendingDelete = item
+            },
+            onDismiss = { actionTarget = null }
+        )
     }
 
     pendingDelete?.let { target ->
@@ -471,11 +516,132 @@ fun GalleryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WallpaperActionsBottomSheet(
+    item: WallpaperItem,
+    isActive: Boolean,
+    isFavorite: Boolean,
+    onApply: () -> Unit,
+    onCustomize: () -> Unit,
+    onPublishToDiscover: () -> Unit,
+    onShare: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val thumbBitmap = rememberCachedThumbnail(item.thumbnailPath, maxSidePx = 240)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (thumbBitmap != null) {
+                        Image(
+                            bitmap = thumbBitmap,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = typeIcon(item.type),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${item.type.label} • ${item.author}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            RoundedCardContainer {
+                ActionListItem(
+                    title = if (isActive) "Refresh Live Wallpaper" else "Set as Live Wallpaper",
+                    subtitle = "Apply to home and lock screen",
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = onApply
+                )
+                ActionListItem(
+                    title = "Customize in Studio",
+                    subtitle = "Edit properties, blur, dim, and presets",
+                    icon = Icons.Rounded.Tune,
+                    onClick = onCustomize
+                )
+                if (item.type != WallpaperType.WEB_URL) {
+                    ActionListItem(
+                        title = "Publish to Discover",
+                        subtitle = "Upload to AliveWall Discover (with optional Anonymous mode)",
+                        icon = Icons.Rounded.CloudUpload,
+                        onClick = onPublishToDiscover
+                    )
+                }
+                ActionListItem(
+                    title = "Share Wallpaper",
+                    subtitle = if (item.type == WallpaperType.WEB_URL) "Share live URL" else "Share file or .zip package",
+                    icon = Icons.Rounded.Share,
+                    onClick = onShare
+                )
+                ActionListItem(
+                    title = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    subtitle = if (isFavorite) "Saved in Favorites" else "Pin to Favorites filter",
+                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    onClick = onToggleFavorite
+                )
+                if (!isActive) {
+                    ActionListItem(
+                        title = "Remove Wallpaper",
+                        subtitle = "Delete from local library",
+                        icon = Icons.Rounded.DeleteOutline,
+                        onClick = onDelete
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ActiveWallpaperCard(
     item: WallpaperItem,
     isSystemActive: Boolean,
     focusModeEnabled: Boolean,
+    onCardClick: () -> Unit,
     onCustomize: () -> Unit,
     onApply: () -> Unit
 ) {
@@ -487,7 +653,7 @@ private fun ActiveWallpaperCard(
             color = MaterialTheme.colorScheme.surfaceBright,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onCustomize)
+                .clickable(onClick = onCardClick)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),

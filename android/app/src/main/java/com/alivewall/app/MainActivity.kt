@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
             val snackbarHostState = remember { SnackbarHostState() }
             var showImportSheet by remember { mutableStateOf(false) }
             var showDiscoverSheet by remember { mutableStateOf(false) }
+            var discoverUploadTarget by remember { mutableStateOf<com.alivewall.app.data.WallpaperItem?>(null) }
 
             val pagerState = rememberPagerState(
                 initialPage = selectedTab.ordinal,
@@ -322,9 +323,18 @@ class MainActivity : ComponentActivity() {
                                             onShuffleWallpaper = {
                                                 viewModel.shuffleWallpaper(::launchLiveWallpaperChooser)
                                             },
-                                            onOpenDiscover = ::openDiscover,
+                                            onOpenDiscover = {
+                                                discoverUploadTarget = null
+                                                openDiscover()
+                                            },
                                             onActivateSystemChooser = ::launchLiveWallpaperChooser,
                                             onDeleteWallpaper = viewModel::deleteWallpaper,
+                                            onShareWallpaper = ::shareWallpaper,
+                                            onPublishToDiscover = { item ->
+                                                discoverUploadTarget = item
+                                                viewModel.loadDiscoverCatalog()
+                                                showDiscoverSheet = true
+                                            },
                                             onImportZip = ::openZipPicker,
                                             onImportFolder = ::openFolderPicker,
                                             onImportImage = ::openImagePicker,
@@ -422,15 +432,20 @@ class MainActivity : ComponentActivity() {
                                 downloadingId = downloadingDiscoverId,
                                 uploadProgress = discoverUploadProgress,
                                 localLibrary = wallpapers,
+                                initialUploadWallpaper = discoverUploadTarget,
                                 onRefresh = viewModel::loadDiscoverCatalog,
                                 onOpenGitHub = { openExternalUrl(DiscoverService.REPOSITORY_URL) },
                                 onDownloadEntry = { entry ->
                                     viewModel.downloadAndImportDiscover(entry)
                                     showDiscoverSheet = false
+                                    discoverUploadTarget = null
                                 },
                                 onLoadPreviewFile = viewModel::loadDiscoverPreviewFile,
                                 onUpload = viewModel::uploadToDiscover,
-                                onDismiss = { showDiscoverSheet = false }
+                                onDismiss = {
+                                    showDiscoverSheet = false
+                                    discoverUploadTarget = null
+                                }
                             )
                         }
 
@@ -538,6 +553,28 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             intent.data = null
             viewModel.importZips(uris.toList())
+        }
+    }
+
+    private fun shareWallpaper(item: com.alivewall.app.data.WallpaperItem) {
+        viewModel.prepareShareWallpaper(item) { file, mimeType, shareText ->
+            if (file != null) {
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, item.title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(sendIntent, "Share ${item.title}"))
+            } else if (!shareText.isNullOrBlank()) {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, item.title)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                startActivity(Intent.createChooser(sendIntent, "Share ${item.title}"))
+            }
         }
     }
 

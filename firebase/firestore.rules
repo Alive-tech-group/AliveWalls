@@ -89,6 +89,15 @@ service cloud.firestore {
              request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
+    // Verify caller is the designated verified Google admin moderator
+    function isAdmin() {
+      return isGoogleUser() &&
+             ('email' in request.auth.token) &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'eng.anas.rabie@gmail.com';
+    }
+
     // Verify uid matches authenticated caller
     function uidUnchanged() {
       return ('uid' in request.resource.data) &&
@@ -291,10 +300,11 @@ service cloud.firestore {
       // Immutable updates from clients; moderation happens via Admin SDK or Console.
       allow update: if false;
 
-      // Verified Google Sign-In creators may delete their own published wallpapers.
-      allow delete: if isGoogleUser() &&
-                       ('uid' in resource.data) &&
-                       resource.data.uid == request.auth.uid;
+      // Verified Google admin or owning Google Sign-In creators may delete wallpapers.
+      allow delete: if isAdmin() ||
+                       (isGoogleUser() &&
+                        ('uid' in resource.data) &&
+                        resource.data.uid == request.auth.uid);
     }
 
     // ===============================================================

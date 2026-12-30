@@ -721,4 +721,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveVideoFile(item: WallpaperItem): File? = wallpaperRepo.resolveLocalVideoFile(item)
     fun resolveImageFile(item: WallpaperItem): File? = wallpaperRepo.resolveLocalImageFile(item)
+
+    fun prepareShareWallpaper(
+        item: WallpaperItem,
+        onReady: (file: File?, mimeType: String, shareText: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (item.type == WallpaperType.WEB_URL) {
+                onReady(null, "text/plain", "${item.title}\n${item.sourcePath}")
+                return@launch
+            }
+            val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    val sharedDir = File(app.cacheDir, "shared").apply { mkdirs() }
+                    sharedDir.listFiles()?.forEach { it.delete() }
+                    val safeName = item.title.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        .trim('_').ifBlank { "wallpaper" }
+
+                    when (item.type) {
+                        WallpaperType.LOCAL_IMAGE -> {
+                            val src = wallpaperRepo.resolveLocalImageFile(item)
+                                ?: error("Image file not found")
+                            val out = File(sharedDir, "$safeName.${src.extension.ifBlank { "png" }}")
+                            src.copyTo(out, overwrite = true)
+                            out to "image/*"
+                        }
+                        WallpaperType.LOCAL_VIDEO -> {
+                            val src = wallpaperRepo.resolveLocalVideoFile(item)
+                                ?: error("Video file not found")
+                            val out = File(sharedDir, "$safeName.${src.extension.ifBlank { "mp4" }}")
+                            src.copyTo(out, overwrite = true)
+                            out to "video/*"
+                        }
+                        WallpaperType.LOCAL_WEB -> {
+                            val folderSeg = item.sourcePath.substringBefore('/')
+                            val dir = File(wallpaperRepo.wallpapersRootDir, folderSeg)
+                            if (!dir.exists() || !dir.isDirectory) error("Wallpaper folder not found")
+                            val out = File(sharedDir, "$safeName.zip")
+                            java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zos ->
+                                dir.walkTopDown().filter { it.isFile }.forEach { f ->
+                                    val rel = f.relativeTo(dir).invariantSeparatorsPath
+                                    zos.putNextEntry(java.util.zip.ZipEntry(rel))
+                                    f.inputStream().use { it.copyTo(zos) }
+                                    zos.closeEntry()
+                                }
+                            }
+                            out to "application/zip"
+                        }
+                        WallpaperType.WEB_URL -> error("Handled above")
+                    }
+                }
+            }
+            result.onSuccess { (file, mime) ->
+                onReady(file, mime, null)
+            }.onFailure { err ->
+                _toastEvents.tryEmit("Share failed: ${err.message ?: "Could not prepare file"}")
+            }
+        }
+    }
 }

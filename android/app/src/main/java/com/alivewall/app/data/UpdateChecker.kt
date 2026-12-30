@@ -285,14 +285,14 @@ object UpdateChecker {
                 gitHubAssetDigestSha256 = apiApkDigest,
                 integrityStatus = if (unpublished) BuildIntegrityStatus.UNPUBLISHED else BuildIntegrityStatus.OFFLINE,
                 integrityMessage = if (unpublished) {
-                    "releases-android.txt is not published on GitHub yet."
+                    "No updates published yet."
                 } else {
                     "Offline • Could not reach GitHub (${networkError ?: "network error"})."
                 },
                 statusMessage = if (unpublished) {
-                    "v${current.raw} • Manifest not published yet."
+                    "Up to date (v${current.raw})"
                 } else {
-                    "Offline • Could not check GitHub updates."
+                    "Offline • Could not check for updates."
                 }
             )
         }
@@ -308,8 +308,8 @@ object UpdateChecker {
                 localSha256 = localSha,
                 gitHubAssetDigestSha256 = apiApkDigest,
                 integrityStatus = BuildIntegrityStatus.MISMATCH,
-                integrityMessage = "WARNING: releases-android.txt contains no valid SHA-256 entries.",
-                statusMessage = "Invalid releases-android.txt format on GitHub."
+                integrityMessage = "Could not verify release list on GitHub.",
+                statusMessage = "Could not check updates right now."
             )
         }
 
@@ -317,15 +317,15 @@ object UpdateChecker {
         val currentEntries = entries.filter { it.version == current }
         val (integrityStatus, integrityMsg) = when {
             localSha.isBlank() -> BuildIntegrityStatus.MISMATCH to
-                "Could not read local APK to compute SHA-256."
+                "Could not verify this build."
             currentEntries.any { it.sha256.equals(localSha, ignoreCase = true) } ->
                 BuildIntegrityStatus.VERIFIED to
-                    "Verified official AliveWall v${current.raw} (SHA-256 matched GitHub)."
+                    "Official verified AliveWall v${current.raw} build."
             entries.any { it.sha256.equals(localSha, ignoreCase = true) } ->
                 BuildIntegrityStatus.VERIFIED to
-                    "Verified official AliveWall build (SHA-256 matched GitHub)."
+                    "Official verified AliveWall build."
             else -> BuildIntegrityStatus.MISMATCH to
-                "Unverified local build (SHA-256 does not match GitHub releases-android.txt)."
+                "Custom or test build."
         }
 
         val isUpdateAvailable = latest.version > current
@@ -334,9 +334,9 @@ object UpdateChecker {
             ?: DiscoverService.DEFAULT_ANDROID_APK_URL
 
         val statusMessage = when {
-            isUpdateAvailable -> "Update available: v${latest.rawVersion} (current v${current.raw}) • Tap to download & verify"
-            integrityStatus == BuildIntegrityStatus.VERIFIED -> "Up to date (v${current.raw}) • SHA-256 Verified ✓"
-            else -> "Up to date (v${current.raw}) • Local/custom build"
+            isUpdateAvailable -> "New update v${latest.rawVersion} available • Tap to update"
+            integrityStatus == BuildIntegrityStatus.VERIFIED -> "You're up to date (v${current.raw}) • Official build ✓"
+            else -> "You're up to date (v${current.raw})"
         }
 
         UpdateCheckSummary(
@@ -398,7 +398,7 @@ object UpdateChecker {
                 apkFile = null,
                 actualSha256 = null,
                 expectedSha256 = expectedSha,
-                message = "SECURITY BLOCKED: No valid SHA-256 hash found in releases-android.txt."
+                message = "Update blocked: official security check was unavailable."
             )
         }
 
@@ -459,7 +459,7 @@ object UpdateChecker {
                     apkFile = null,
                     actualSha256 = actualSha,
                     expectedSha256 = expectedSha,
-                    message = "SECURITY BLOCKED: SHA-256 mismatch! File deleted."
+                    message = "Update blocked: downloaded file failed security check and was removed."
                 )
             }
 
@@ -472,7 +472,7 @@ object UpdateChecker {
                 apkFile = finalApk,
                 actualSha256 = actualSha,
                 expectedSha256 = expectedSha,
-                message = "SHA-256 verified! Ready to install AliveWall v$targetVer."
+                message = "AliveWall v$targetVer is ready to install."
             )
         } catch (t: Throwable) {
             tmpApk.delete()

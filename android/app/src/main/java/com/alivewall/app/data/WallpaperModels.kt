@@ -147,5 +147,7 @@ data class EngineSettings(
     val monetChromaScale: Float = 1.0f,
     val monetLightnessBias: Float = 0.0f,
     val monetUseCustomSeed: Boolean = false,
-    val monetCustomSeedHex: String = "#8B9BFF"
+    val monetCustomSeedHex: String = "#8B9BFF",
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckMs: Long = 0L
 )

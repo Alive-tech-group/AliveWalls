@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
@@ -16,16 +18,27 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -116,6 +129,7 @@ class MainActivity : ComponentActivity() {
             val updateSummary by viewModel.updateSummary.collectAsState()
             val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsState()
             val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
+            val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
             val systemColorStatus by viewModel.systemColorStatus.collectAsState()
             val extractedPalette by viewModel.extractedPalette.collectAsState()
             val isApplyingColors by viewModel.isApplyingColors.collectAsState()
@@ -360,6 +374,7 @@ class MainActivity : ComponentActivity() {
                                             onResetSystemColors = viewModel::resetSystemColors,
                                             onExportAll = ::openExportPicker,
                                             onImportZip = ::openZipPicker,
+                                            onToggleAutoUpdates = viewModel::setAutoCheckUpdates,
                                             onCheckUpdates = viewModel::checkForUpdates,
                                             onDownloadUpdate = { viewModel.downloadAndInstallUpdate(::installVerifiedApk) },
                                             onOpenUrl = ::openExternalUrl
@@ -413,6 +428,62 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { showDiscoverSheet = false }
                             )
                         }
+
+                        val availableUpdate = updateSummary
+                        if (showUpdateDialog && availableUpdate != null && availableUpdate.isUpdateAvailable) {
+                            AlertDialog(
+                                onDismissRequest = {
+                                    if (updateDownloadProgress == null) viewModel.dismissUpdateDialog()
+                                },
+                                icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
+                                title = {
+                                    Text("Update available • v${availableUpdate.latestVersion}")
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = availableUpdate.releaseNotes.ifBlank {
+                                                "A new version of AliveWall is ready to install."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        updateDownloadProgress?.let { pct ->
+                                            LinearProgressIndicator(
+                                                progress = { (pct / 100f).coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                text = "Downloading update ($pct%)...",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    Button(
+                                        enabled = updateDownloadProgress == null,
+                                        onClick = {
+                                            haptics.confirm()
+                                            viewModel.downloadAndInstallUpdate(::installVerifiedApk)
+                                        }
+                                    ) {
+                                        Text(if (updateDownloadProgress != null) "Downloading..." else "Update Now")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(
+                                        enabled = updateDownloadProgress == null,
+                                        onClick = {
+                                            haptics.lowTick()
+                                            viewModel.dismissUpdateDialog()
+                                        }
+                                    ) {
+                                        Text("Later")
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -429,6 +500,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshSystemWallpaperStatus()
         viewModel.refreshColorBackendStatus(probeRoot = false)
+        viewModel.checkForUpdatesIfDue()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -465,6 +537,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installVerifiedApk(apkFile: File) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(
+                this,
+                "Allow AliveWall to install updates, then tap Update again",
+                Toast.LENGTH_LONG
+            ).show()
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return
+        }
         runCatching {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {

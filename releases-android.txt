@@ -4,3 +4,4 @@
 # AliveWall strictly verifies BOTH the installed APK AND downloaded APK updates against this file.
 
 1.0.0 | E6FC5A49DB9E211BE4589FD599D63E4B8BD79960F5B7CCB83C613844B43D139E | AliveWall-Android.apk | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Android.apk | Initial Stable Android Release (Material 3 Expressive, Google HCT 2021/2025/2026 & CMF Monet Engine, Shizuku & Root)
+1.0.1 | C99DC012E0D8D8377892D56391D058008AB6102BC0A8FD9AA9E9406AAA19EE3D | AliveWall-Android.apk | https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Android.apk | Automatic 4-hour background update checks, in-app updater dialog, and simplified user-friendly update status

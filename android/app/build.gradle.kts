@@ -12,8 +12,8 @@ android {
         applicationId = "com.alivewall.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -67,6 +67,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.2.1")
     implementation("androidx.webkit:webkit:1.17.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Shizuku (Apache-2.0) for privileged system Monet color sync without requiring root
     implementation("dev.rikka.shizuku:api:13.1.5")

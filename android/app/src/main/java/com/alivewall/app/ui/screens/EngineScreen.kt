@@ -112,6 +112,7 @@ fun EngineScreen(
     onResetSystemColors: () -> Unit,
     onExportAll: () -> Unit,
     onImportZip: () -> Unit,
+    onToggleAutoUpdates: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -895,9 +896,9 @@ fun EngineScreen(
                                     )
                                     updateSummary?.let { u ->
                                         val badgeText = when (u.integrityStatus) {
-                                            BuildIntegrityStatus.VERIFIED -> "SHA-256 Verified Official Build ✓"
-                                            BuildIntegrityStatus.MISMATCH -> "Unverified / Local Build"
-                                            BuildIntegrityStatus.UNPUBLISHED -> "Manifest pending on GitHub"
+                                            BuildIntegrityStatus.VERIFIED -> "Official verified build ✓"
+                                            BuildIntegrityStatus.MISMATCH -> "Custom or test build"
+                                            BuildIntegrityStatus.UNPUBLISHED -> ""
                                             BuildIntegrityStatus.OFFLINE -> "Offline"
                                             BuildIntegrityStatus.NOT_CHECKED -> ""
                                         }
@@ -917,15 +918,23 @@ fun EngineScreen(
                             }
                         }
 
+                        IconToggleItem(
+                            title = "Auto-check for updates",
+                            subtitle = "Automatically check every 4 hours",
+                            icon = Icons.Rounded.SystemUpdate,
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = onToggleAutoUpdates
+                        )
+
                         ActionListItem(
                             title = when {
                                 updateDownloadProgress != null -> "Downloading update ($updateDownloadProgress%)..."
-                                isCheckingUpdates -> "Verifying SHA-256 & checking GitHub..."
-                                updateSummary?.isUpdateAvailable == true -> "Install v${updateSummary.latestVersion} (SHA-256 verified)"
-                                else -> "Check for updates & verify SHA-256"
+                                isCheckingUpdates -> "Checking for updates..."
+                                updateSummary?.isUpdateAvailable == true -> "Update to v${updateSummary.latestVersion}"
+                                else -> "Check for updates"
                             },
                             subtitle = updateSummary?.statusMessage
-                                ?: "Checks releases-android.txt SHA-256 hashes on GitHub",
+                                ?: "Checks for new AliveWall versions automatically",
                             icon = Icons.Rounded.SystemUpdate,
                             onClick = {
                                 if (updateSummary?.isUpdateAvailable == true) {

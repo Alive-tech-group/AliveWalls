@@ -13,7 +13,7 @@
     <img alt="Download Windows Stable" src="https://img.shields.io/badge/Windows-Stable%20v1.0.1-6366F1?style=for-the-badge&logo=windows11&logoColor=white" />
   </a>
   <a href="https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable">
-    <img alt="Download Android Stable" src="https://img.shields.io/badge/Android-Stable%20v1.0.0-10B981?style=for-the-badge&logo=android&logoColor=white" />
+    <img alt="Download Android Stable" src="https://img.shields.io/badge/Android-Stable%20v1.0.1-10B981?style=for-the-badge&logo=android&logoColor=white" />
   </a>
   <a href="https://t.me/mas_7er">
     <img alt="Developer Mas_7er" src="https://img.shields.io/badge/Dev-Mas__7er-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" />
@@ -174,7 +174,7 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version "1.0.0" -N
 
 ---
 
-## AliveWall for Android (`v1.0.0`)
+## AliveWall for Android (`v1.0.1`)
 
 - **Interactive Web, Video, Photo & URL Live Wallpapers**: Full `LivelyProperties.json` support, single/multi-ZIP & backup archive import/export, direct *Open With* `.zip` integration, live hardware blur/dim effects, saved presets, Focus/Zen mode, and auto-hibernation.
 - **Material 3 Expressive UI**: Essentials-inspired floating island dock, 120Hz smooth gesture navigation, predictive back, and async thumbnail caching.

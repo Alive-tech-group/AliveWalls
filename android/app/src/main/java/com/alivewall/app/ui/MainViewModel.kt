@@ -15,6 +15,7 @@ import com.alivewall.app.data.LivelyPropertiesParser
 import com.alivewall.app.data.LivelyProperty
 import com.alivewall.app.data.PerformanceProfile
 import com.alivewall.app.data.UpdateCheckSummary
+import com.alivewall.app.data.UpdateCheckWorker
 import com.alivewall.app.data.UpdateChecker
 import com.alivewall.app.data.WallpaperCommand
 import com.alivewall.app.data.WallpaperItem
@@ -27,6 +28,7 @@ import com.alivewall.app.theming.SystemColorStatus
 import com.alivewall.app.ui.components.AliveTab
 import com.alivewall.app.ui.components.ThumbnailCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -98,6 +100,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
     val updateDownloadProgress: StateFlow<Int?> = _updateDownloadProgress.asStateFlow()
 
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
@@ -110,6 +115,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 loadSelectedState(active)
             }
             refreshSystemWallpaperStatus()
+            checkForUpdatesIfDue()
+        }
+
+        // Keep checking every 4 hours if the app remains open
+        viewModelScope.launch {
+            while (true) {
+                delay(UpdateCheckWorker.CHECK_INTERVAL_MS)
+                checkForUpdatesIfDue()
+            }
         }
     }
 
@@ -461,16 +475,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.updateSettings { it.copy(autoCheckUpdates = enabled) }
+            UpdateCheckWorker.schedule(app, enabled)
+            if (enabled) {
+                checkForUpdatesIfDue()
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun checkForUpdatesIfDue() {
+        if (_isCheckingUpdates.value) return
+        viewModelScope.launch {
+            val cur = settingsRepo.getCurrent()
+            if (!cur.autoCheckUpdates) return@launch
+            val now = System.currentTimeMillis()
+            if (now - cur.lastUpdateCheckMs < UpdateCheckWorker.CHECK_INTERVAL_MS) return@launch
+            performUpdateCheck(silent = true)
+        }
+    }
+
     fun checkForUpdates() {
         if (_isCheckingUpdates.value) return
         viewModelScope.launch {
-            _isCheckingUpdates.value = true
-            val versionName = runCatching {
-                app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.0"
-            }.getOrDefault("1.0.0")
-            val result = UpdateChecker.checkLatestRelease(app, versionName)
-            _updateSummary.value = result
-            _isCheckingUpdates.value = false
+            performUpdateCheck(silent = false)
+        }
+    }
+
+    private suspend fun performUpdateCheck(silent: Boolean) {
+        _isCheckingUpdates.value = true
+        val versionName = runCatching {
+            app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.1"
+        }.getOrDefault("1.0.1")
+        val result = UpdateChecker.checkLatestRelease(app, versionName)
+        settingsRepo.recordUpdateCheckTime(System.currentTimeMillis())
+        _updateSummary.value = result
+        _isCheckingUpdates.value = false
+
+        if (result.isUpdateAvailable) {
+            _showUpdateDialog.value = true
+        }
+        if (!silent) {
             _toastEvents.tryEmit(result.statusMessage)
         }
     }
@@ -484,9 +534,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _updateDownloadProgress.value = pct
             }
             _updateDownloadProgress.value = null
-            _toastEvents.tryEmit(res.message)
             if (res.success && res.apkFile != null) {
+                _showUpdateDialog.value = false
                 onInstallApk(res.apkFile)
+            } else {
+                _toastEvents.tryEmit(res.message)
             }
         }
     }

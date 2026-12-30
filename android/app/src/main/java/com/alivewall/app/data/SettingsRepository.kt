@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -45,6 +46,8 @@ class SettingsRepository(private val context: Context) {
         val MONET_LIGHTNESS_BIAS = floatPreferencesKey("monet_lightness_bias")
         val MONET_USE_CUSTOM_SEED = booleanPreferencesKey("monet_use_custom_seed")
         val MONET_CUSTOM_SEED_HEX = stringPreferencesKey("monet_custom_seed_hex")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     }
 
     val settingsFlow: Flow<EngineSettings> = context.aliveSettingsStore.data.map { prefs ->
@@ -85,7 +88,9 @@ class SettingsRepository(private val context: Context) {
             monetChromaScale = (prefs[Keys.MONET_CHROMA_SCALE] ?: 1.0f).coerceIn(0.5f, 2.0f),
             monetLightnessBias = (prefs[Keys.MONET_LIGHTNESS_BIAS] ?: 0.0f).coerceIn(-0.25f, 0.25f),
             monetUseCustomSeed = prefs[Keys.MONET_USE_CUSTOM_SEED] ?: false,
-            monetCustomSeedHex = prefs[Keys.MONET_CUSTOM_SEED_HEX] ?: "#8B9BFF"
+            monetCustomSeedHex = prefs[Keys.MONET_CUSTOM_SEED_HEX] ?: "#8B9BFF",
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L
         )
     }
 
@@ -175,8 +180,16 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.MONET_LIGHTNESS_BIAS] = updated.monetLightnessBias.coerceIn(-0.25f, 0.25f)
             prefs[Keys.MONET_USE_CUSTOM_SEED] = updated.monetUseCustomSeed
             prefs[Keys.MONET_CUSTOM_SEED_HEX] = updated.monetCustomSeedHex
+            prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = updated.lastUpdateCheckMs
         }
         WallpaperStateBus.emit(WallpaperCommand.SettingsChanged(updated))
+    }
+
+    suspend fun recordUpdateCheckTime(timestampMs: Long = System.currentTimeMillis()) {
+        context.aliveSettingsStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = timestampMs
+        }
     }
 
     private suspend fun update(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

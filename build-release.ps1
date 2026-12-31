@@ -56,8 +56,8 @@ if (-not (Test-Path $installedAppExe)) { throw "AliveWall.exe not found in $appP
 $appExeSha256 = (Get-FileHash -Path $installedAppExe -Algorithm SHA256).Hash.ToUpperInvariant()
 Write-Host "      AliveWall.exe SHA-256: $appExeSha256"
 
-# 2. Build lightweight Fluent Uninstall.exe (shares installed .NET 8 + WPF-UI runtime, zero payload duplication!)
-Write-Host "[2/7] Building Fluent Uninstall.exe companion..."
+# 2. Build lightweight Fluent Uninstall.exe (self-contained apphost/runtimeconfig sharing the installed .NET 8 + WPF-UI runtime, zero payload duplication & zero system .NET dependency!)
+Write-Host "[2/7] Building Fluent Uninstall.exe companion (self-contained shared runtime)..."
 if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
 if (Test-Path $uninstPubDir) { Remove-Item $uninstPubDir -Recurse -Force }
 
@@ -65,7 +65,7 @@ if (Test-Path $uninstPubDir) { Remove-Item $uninstPubDir -Recurse -Force }
     --no-restore `
     -c Release `
     -r win-x64 `
-    --self-contained false `
+    --self-contained true `
     -p:PublishSingleFile=false `
     -p:AssemblyName=Uninstall `
     -p:DebugType=None `

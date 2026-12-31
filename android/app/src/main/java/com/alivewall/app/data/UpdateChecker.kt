@@ -245,7 +245,7 @@ object UpdateChecker {
         var networkError: String? = null
 
         val ts = System.currentTimeMillis() / 1000L
-        for (baseUrl in listOf(DiscoverService.ANDROID_MANIFEST_RAW_URL, DiscoverService.ANDROID_MANIFEST_ASSET_URL)) {
+        for (baseUrl in listOf(DiscoverService.ANDROID_MANIFEST_ASSET_URL, DiscoverService.ANDROID_MANIFEST_RAW_URL)) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL("$baseUrl?t=$ts").openConnection() as HttpURLConnection).apply {

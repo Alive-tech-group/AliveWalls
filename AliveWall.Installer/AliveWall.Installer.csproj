@@ -12,7 +12,7 @@
     <Platforms>x64;AnyCPU</Platforms>
     <RootNamespace>AliveWall.Installer</RootNamespace>
     <AssemblyName>AliveWall-Setup</AssemblyName>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Product>AliveWall Setup</Product>
     <Authors>Mas_7er (Alive Tech Group)</Authors>

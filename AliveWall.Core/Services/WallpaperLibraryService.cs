@@ -5,7 +5,7 @@ namespace AliveWall.Core.Services;
 
 public sealed class WallpaperLibraryService
 {
-    public const int CurrentBuiltInVersion = 5;
+    public const int CurrentBuiltInVersion = 6;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -37,20 +37,23 @@ public sealed class WallpaperLibraryService
         var libDir = _settings.GetLibraryDirectory();
         bool forceOverwrite = _settings.Current.SeededBuiltInVersion < CurrentBuiltInVersion;
 
+        var expectedBuiltInFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var srcFolder in Directory.EnumerateDirectories(builtInRoot))
         {
             var folderName = Path.GetFileName(srcFolder);
-            var dstFolder = Path.Combine(libDir, "builtin-" + folderName);
+            var targetName = "builtin-" + folderName;
+            expectedBuiltInFolders.Add(targetName);
+            var dstFolder = Path.Combine(libDir, targetName);
 
             if (!Directory.Exists(dstFolder) || forceOverwrite)
             {
-                bool isLivelyPack = folderName.StartsWith("lively-", StringComparison.OrdinalIgnoreCase);
                 bool hasCapturedPreview = File.Exists(Path.Combine(dstFolder, "preview.gif"));
                 if (!Directory.Exists(dstFolder))
                 {
                     CopyDirectory(srcFolder, dstFolder, overwrite: true);
                 }
-                else if (!isLivelyPack)
+                else
                 {
                     CopyDirectory(srcFolder, dstFolder, overwrite: true, skipThumbnailIfExists: hasCapturedPreview);
                     // Remove any legacy drawn thumbnail.png only on the original 6 built-ins
@@ -65,6 +68,20 @@ public sealed class WallpaperLibraryService
 
         if (forceOverwrite)
         {
+            // Clean up retired built-in packs (e.g. builtin-lively-*) while preserving all user/Discover wallpapers
+            if (Directory.Exists(libDir))
+            {
+                foreach (var dir in Directory.EnumerateDirectories(libDir))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (name.StartsWith("builtin-", StringComparison.OrdinalIgnoreCase) &&
+                        !expectedBuiltInFolders.Contains(name))
+                    {
+                        try { Directory.Delete(dir, recursive: true); } catch { }
+                    }
+                }
+            }
+
             _settings.Current.SeededBuiltInVersion = CurrentBuiltInVersion;
             _settings.Save();
         }

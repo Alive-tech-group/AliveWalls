@@ -734,6 +734,30 @@ public partial class LibraryPage : UserControl
         favPill.Margin = new Thickness(0, 0, 6, 0);
         hoverActions.Children.Add(favPill);
 
+        if (item.Type != WallpaperType.Application && item.Type != WallpaperType.WebUrl)
+        {
+            Border? sharePill = null;
+            sharePill = CreateOverlayIconButton(SymbolRegular.Share20, "Share or Publish to Discover", () =>
+            {
+                var shareMenu = new ContextMenu();
+                var pubMi = new System.Windows.Controls.MenuItem { Header = "Publish to Discover..." };
+                pubMi.Click += (_, _) => _mainWindow.Navigate("discover", item);
+                shareMenu.Items.Add(pubMi);
+
+                var expMi = new System.Windows.Controls.MenuItem { Header = "Export / Share as .zip..." };
+                expMi.Click += (_, _) => ExportWallpaperZip(item);
+                shareMenu.Items.Add(expMi);
+
+                if (sharePill is not null)
+                {
+                    shareMenu.PlacementTarget = sharePill;
+                    shareMenu.IsOpen = true;
+                }
+            });
+            sharePill.Margin = new Thickness(0, 0, 6, 0);
+            hoverActions.Children.Add(sharePill);
+        }
+
         if (item.HasProperties || item.IsVideo)
         {
             var custPill = CreateOverlayIconButton(SymbolRegular.Options20, "Customize", () => _mainWindow.Navigate("customize", item));
@@ -980,27 +1004,15 @@ public partial class LibraryPage : UserControl
         };
         menu.Items.Add(openFolder);
 
-        var export = new System.Windows.Controls.MenuItem { Header = "Export as .zip Package..." };
-        export.Click += (_, _) =>
+        if (item.Type != WallpaperType.Application && item.Type != WallpaperType.WebUrl)
         {
-            var dlg = new SaveFileDialog
-            {
-                Filter = "Wallpaper Package (*.zip)|*.zip",
-                FileName = $"{item.Title.Replace(' ', '_')}.zip"
-            };
-            if (dlg.ShowDialog() == true)
-            {
-                try
-                {
-                    _services.Importer.ExportToZip(item, dlg.FileName);
-                    _mainWindow.ShowToast("Exported", $"Saved package as {Path.GetFileName(dlg.FileName)}.");
-                }
-                catch (Exception ex)
-                {
-                    _mainWindow.ShowToast("Export failed", ex.Message, SymbolRegular.ErrorCircle24);
-                }
-            }
-        };
+            var shareDiscover = new System.Windows.Controls.MenuItem { Header = "Publish to Discover..." };
+            shareDiscover.Click += (_, _) => _mainWindow.Navigate("discover", item);
+            menu.Items.Add(shareDiscover);
+        }
+
+        var export = new System.Windows.Controls.MenuItem { Header = "Export as .zip Package..." };
+        export.Click += (_, _) => ExportWallpaperZip(item);
         menu.Items.Add(export);
 
         if (!item.IsBuiltIn)
@@ -1021,6 +1033,27 @@ public partial class LibraryPage : UserControl
         }
 
         return menu;
+    }
+
+    private void ExportWallpaperZip(WallpaperItem item)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Wallpaper Package (*.zip)|*.zip",
+            FileName = $"{item.Title.Replace(' ', '_')}.zip"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            try
+            {
+                _services.Importer.ExportToZip(item, dlg.FileName);
+                _mainWindow.ShowToast("Exported", $"Saved package as {Path.GetFileName(dlg.FileName)}.");
+            }
+            catch (Exception ex)
+            {
+                _mainWindow.ShowToast("Export failed", ex.Message, SymbolRegular.ErrorCircle24);
+            }
+        }
     }
 
     private void PromptCustomCategory(WallpaperItem item)

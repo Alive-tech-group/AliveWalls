@@ -52,6 +52,7 @@ public sealed class DiscoverUploadRequest
     public string? DirectDownloadUrl { get; set; }
     public string? DirectPreviewUrl { get; set; }
     public string? MpvExecutablePath { get; set; }
+    public bool PublishAnonymously { get; set; }
 }
 
 public sealed record DiscoverUploadProgress(double Percent, string Status);
@@ -775,7 +776,8 @@ public sealed partial class DiscoverService
 
         // 1. Prefer verified Google Creator session if signed in; otherwise fall back to silent Anonymous Auth
         var googleSession = await EnsureValidGoogleSessionAsync(ct);
-        bool isVerifiedCreator = googleSession is not null;
+        bool publishAnon = request.PublishAnonymously;
+        bool isVerifiedCreator = googleSession is not null && !publishAnon;
         string authUid;
         string authIdToken;
         string authorPhotoUrl = "";
@@ -784,19 +786,28 @@ public sealed partial class DiscoverService
 
         if (googleSession is not null)
         {
-            progress?.Report(new DiscoverUploadProgress(10, $"Publishing as {googleSession.Profile?.DisplayName ?? googleSession.DisplayName}..."));
+            progress?.Report(new DiscoverUploadProgress(10, publishAnon
+                ? "Connecting to Discover (anonymous publish)..."
+                : $"Publishing as {googleSession.Profile?.DisplayName ?? googleSession.DisplayName}..."));
             authUid = googleSession.Uid;
             authIdToken = googleSession.IdToken;
-            if (string.IsNullOrWhiteSpace(request.Author))
-                author = !string.IsNullOrWhiteSpace(googleSession.Profile?.DisplayName)
-                    ? googleSession.Profile.DisplayName
-                    : googleSession.DisplayName;
-            if (string.IsNullOrWhiteSpace(author)) author = "Creator";
-            if (author.Length > 50) author = author[..50];
+            if (publishAnon)
+            {
+                author = "Anonymous";
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(request.Author))
+                    author = !string.IsNullOrWhiteSpace(googleSession.Profile?.DisplayName)
+                        ? googleSession.Profile.DisplayName
+                        : googleSession.DisplayName;
+                if (string.IsNullOrWhiteSpace(author)) author = "Creator";
+                if (author.Length > 50) author = author[..50];
 
-            authorPhotoUrl = googleSession.Profile?.PhotoUrl ?? googleSession.PhotoUrl ?? "";
-            authorSocialLabel = googleSession.Profile?.SocialLabel ?? "";
-            authorSocialUrl = googleSession.Profile?.SocialUrl ?? "";
+                authorPhotoUrl = googleSession.Profile?.PhotoUrl ?? googleSession.PhotoUrl ?? "";
+                authorSocialLabel = googleSession.Profile?.SocialLabel ?? "";
+                authorSocialUrl = googleSession.Profile?.SocialUrl ?? "";
+            }
         }
         else
         {
@@ -804,6 +815,8 @@ public sealed partial class DiscoverService
             var anonSession = await EnsureAnonymousSessionAsync(ct);
             authUid = anonSession.Uid;
             authIdToken = anonSession.IdToken;
+            if (publishAnon)
+                author = "Anonymous";
         }
 
         // 2. Auto-extract or capture preview thumbnail if user didn't pick one manually

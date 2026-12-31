@@ -16,8 +16,11 @@ public partial class DiscoverPage
     {
         if (state.IsSignedInWithGoogle)
         {
-            ProfileBtnText.Text = string.IsNullOrWhiteSpace(state.DisplayName) ? "My Profile" : state.DisplayName;
-            ProfileBtn.ToolTip = "Edit your Creator Profile, add social media links, or sign out";
+            string baseName = string.IsNullOrWhiteSpace(state.DisplayName) ? "My Profile" : state.DisplayName;
+            ProfileBtnText.Text = _services.Discover.IsAdminModerator ? $"{baseName} • Admin" : baseName;
+            ProfileBtn.ToolTip = _services.Discover.IsAdminModerator
+                ? "Admin Moderator • Edit your Creator Profile, manage Discover content, or sign out"
+                : "Edit your Creator Profile, add social media links, or sign out";
 
             if (!string.IsNullOrWhiteSpace(state.PhotoUrl))
             {
@@ -421,8 +424,10 @@ public partial class DiscoverPage
         btnRow.Children.Add(socialBtn);
         btnRow.Children.Add(editOwnBtn);
 
-        // Fetch live CreatorProfile from Firestore when uid is present
-        if (!string.IsNullOrWhiteSpace(sourceEntry.AuthorUid))
+        // Fetch live CreatorProfile from Firestore only for non-anonymous verified creators (protects anonymous privacy!)
+        bool isAnonymousPost = !sourceEntry.IsVerifiedCreator &&
+                               string.Equals(sourceEntry.Author, "Anonymous", StringComparison.OrdinalIgnoreCase);
+        if (!isAnonymousPost && !string.IsNullOrWhiteSpace(sourceEntry.AuthorUid))
         {
             _ = Task.Run(async () =>
             {

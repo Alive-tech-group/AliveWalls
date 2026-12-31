@@ -315,7 +315,7 @@ public class CoreTests
     }
 
     [Fact]
-    public void WallpaperCategories_ClassifiesAll58BuiltInWallpapersExplicitly()
+    public void WallpaperCategories_ClassifiesAll6BuiltInWallpapersExplicitly()
     {
         string builtInsDir = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -325,7 +325,7 @@ public class CoreTests
         Assert.True(Directory.Exists(builtInsDir), $"Expected built-in assets directory at {builtInsDir}");
 
         var dirs = Directory.GetDirectories(builtInsDir);
-        Assert.Equal(58, dirs.Length);
+        Assert.Equal(6, dirs.Length);
 
         foreach (var dir in dirs)
         {

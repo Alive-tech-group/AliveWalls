@@ -144,7 +144,7 @@ public partial class MainWindow : FluentWindow
             {
                 "library" => new LibraryPage(_services, this),
                 "add" => new AddWallpaperPage(_services, this),
-                "discover" => new DiscoverPage(_services, this),
+                "discover" => new DiscoverPage(_services, this, contextItem),
                 "displays" => new DisplaysPage(_services, this),
                 "screensaver" => new ScreensaverPage(_services, this),
                 "settings" => new SettingsPage(_services, this),

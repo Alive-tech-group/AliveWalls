@@ -27,12 +27,14 @@ public partial class DiscoverPage : UserControl
     private CancellationTokenSource? _loadCts;
     private IReadOnlyList<DiscoverWallpaperEntry> _allEntries = [];
     private string _activeFilter = "all";
+    private WallpaperItem? _pendingShareItem;
 
-    public DiscoverPage(AppServices services, MainWindow mainWindow)
+    public DiscoverPage(AppServices services, MainWindow mainWindow, WallpaperItem? initialShareItem = null)
     {
         InitializeComponent();
         _services = services;
         _mainWindow = mainWindow;
+        _pendingShareItem = initialShareItem;
 
         BuildFilterPills();
 
@@ -67,6 +69,12 @@ public partial class DiscoverPage : UserControl
             else
             {
                 _ = LoadCatalogAsync(silent: false);
+            }
+
+            if (_pendingShareItem is { } shareItem)
+            {
+                _pendingShareItem = null;
+                Dispatcher.InvokeAsync(() => ShowDirectUploadDialog(shareItem), DispatcherPriority.Background);
             }
         };
     }
@@ -664,9 +672,11 @@ public partial class DiscoverPage : UserControl
 
         var footer = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (!string.IsNullOrWhiteSpace(entry.AuthorUid) &&
-            _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
-            string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal))
+        bool canDeleteOwn = !string.IsNullOrWhiteSpace(entry.AuthorUid) &&
+                            _services.Discover.CurrentCreator.IsSignedInWithGoogle &&
+                            string.Equals(entry.AuthorUid, _services.Discover.CurrentCreator.Uid, StringComparison.Ordinal);
+        bool canDeleteAdmin = entry.IsCommunity && _services.Discover.IsAdminModerator;
+        if (canDeleteOwn || canDeleteAdmin)
         {
             var deleteBtn = new Wpf.Ui.Controls.Button
             {
@@ -674,7 +684,7 @@ public partial class DiscoverPage : UserControl
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(11, 8, 11, 8),
                 Margin = new Thickness(0, 0, 8, 0),
-                Content = "Delete"
+                Content = canDeleteOwn ? "Delete" : "Delete (Admin)"
             };
             deleteBtn.Click += async (_, _) =>
             {
@@ -726,7 +736,7 @@ public partial class DiscoverPage : UserControl
         win.ShowDialog();
     }
 
-    private void ShowDirectUploadDialog()
+    private void ShowDirectUploadDialog(WallpaperItem? preselectedLibraryItem = null)
     {
         var win = new FluentWindow
         {
@@ -914,6 +924,13 @@ public partial class DiscoverPage : UserControl
 
         var descBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = "Short description of your scene (optional)...", Margin = new Thickness(0, 4, 0, 10) };
 
+        var publishAnonCheck = new CheckBox
+        {
+            Content = "Publish anonymously (hide my name, avatar & social link)",
+            FontSize = 12,
+            Margin = new Thickness(0, 2, 0, 10)
+        };
+
         // Live Upload Progress Area
         var progressPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 10) };
         var progressLabel = new System.Windows.Controls.TextBlock
@@ -1048,6 +1065,7 @@ public partial class DiscoverPage : UserControl
             catCombo.IsEnabled = enabled;
             formatCombo.IsEnabled = enabled;
             descBox.IsEnabled = enabled;
+            publishAnonCheck.IsEnabled = enabled;
             uploadBtn.IsEnabled = enabled;
         }
 
@@ -1090,13 +1108,14 @@ public partial class DiscoverPage : UserControl
                 var req = new DiscoverUploadRequest
                 {
                     Title = titleBox.Text,
-                    Author = authorBox.Text,
+                    Author = publishAnonCheck.IsChecked == true ? "Anonymous" : authorBox.Text,
                     Category = catCombo.SelectedItem as string ?? WallpaperCategories.AbstractFluid,
                     TypeLabel = formatCombo.SelectedItem as string ?? "WEB",
                     Description = descBox.Text,
                     LocalWallpaperFilePath = fileToUpload,
                     LocalPreviewImagePath = previewToUpload,
-                    MpvExecutablePath = _services.Mpv.FindMpvExecutable()
+                    MpvExecutablePath = _services.Mpv.FindMpvExecutable(),
+                    PublishAnonymously = publishAnonCheck.IsChecked == true
                 };
 
                 var progress = new Progress<DiscoverUploadProgress>(p =>
@@ -1276,7 +1295,26 @@ public partial class DiscoverPage : UserControl
         }
         RefreshUploadCreatorStrip();
 
+        void SyncAnonymousState()
+        {
+            bool anon = publishAnonCheck.IsChecked == true;
+            if (anon)
+            {
+                authorLabel.Visibility = Visibility.Collapsed;
+                authorBox.Visibility = Visibility.Collapsed;
+                creatorStrip.Opacity = 0.55;
+            }
+            else
+            {
+                creatorStrip.Opacity = 1.0;
+                RefreshUploadCreatorStrip();
+            }
+        }
+        publishAnonCheck.Checked += (_, _) => SyncAnonymousState();
+        publishAnonCheck.Unchecked += (_, _) => SyncAnonymousState();
+
         body.Children.Add(creatorStrip);
+        body.Children.Add(publishAnonCheck);
         body.Children.Add(modeSwitcher);
         body.Children.Add(fileModePanel);
         body.Children.Add(libraryModePanel);
@@ -1291,7 +1329,22 @@ public partial class DiscoverPage : UserControl
         body.Children.Add(errorText);
         body.Children.Add(btnRow);
 
-        win.Height = 680;
+        if (preselectedLibraryItem is not null)
+        {
+            var match = uploadableLibrary.FirstOrDefault(w => string.Equals(w.Id, preselectedLibraryItem.Id, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                useLibraryMode = true;
+                fileModeBtn.Appearance = ControlAppearance.Transparent;
+                libraryModeBtn.Appearance = ControlAppearance.Secondary;
+                fileModePanel.Visibility = Visibility.Collapsed;
+                libraryModePanel.Visibility = Visibility.Visible;
+                libraryCombo.SelectedItem = match;
+                SyncLibrarySelection();
+            }
+        }
+
+        win.Height = 700;
         win.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body };
         win.Loaded += (_, _) => titleBox.Focus();
         win.ShowDialog();

@@ -40,6 +40,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Google Sign-In callback from alivewall-discover.web.app/auth.html -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="alivewall" android:host="auth" />
+            </intent-filter>
+
             <!-- Open With (.zip by MIME type) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

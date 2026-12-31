@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alivewall.app.AliveWallApp
 import com.alivewall.app.data.DiscoverCatalogResult
+import com.alivewall.app.data.DiscoverGoogleAccount
 import com.alivewall.app.data.DiscoverUploadProgress
 import com.alivewall.app.data.DiscoverUploadRequest
 import com.alivewall.app.data.DiscoverWallpaperEntry
@@ -95,6 +96,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _discoverUploadProgress = MutableStateFlow<DiscoverUploadProgress?>(null)
     val discoverUploadProgress: StateFlow<DiscoverUploadProgress?> = _discoverUploadProgress.asStateFlow()
+
+    val discoverGoogleAccount: StateFlow<DiscoverGoogleAccount> = discoverService.googleAccount
 
     private val _updateSummary = MutableStateFlow<UpdateCheckSummary?>(null)
     val updateSummary: StateFlow<UpdateCheckSummary?> = _updateSummary.asStateFlow()
@@ -465,6 +468,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 loadDiscoverCatalog()
             }.onFailure { err ->
                 _toastEvents.tryEmit("Upload failed: ${err.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun getGoogleSignInUrl(): String = discoverService.beginGoogleSignInUrl()
+
+    fun handleGoogleAuthCallback(uri: Uri) {
+        viewModelScope.launch {
+            val res = discoverService.completeGoogleSignInFromUri(uri)
+            res.onSuccess { account ->
+                val badge = if (account.isAdminModerator) " (Admin)" else ""
+                _toastEvents.tryEmit("Signed in as ${account.displayName}$badge")
+            }.onFailure { err ->
+                _toastEvents.tryEmit("Google Sign-In failed: ${err.message ?: "Invalid callback"}")
+            }
+        }
+    }
+
+    fun signOutGoogle() {
+        discoverService.signOutGoogle()
+        _toastEvents.tryEmit("Signed out of Google account")
+    }
+
+    fun deleteDiscoverEntry(entry: DiscoverWallpaperEntry) {
+        viewModelScope.launch {
+            _toastEvents.tryEmit("Deleting \"${entry.title}\"...")
+            val res = discoverService.deleteCommunityWallpaper(entry.id)
+            res.onSuccess {
+                _toastEvents.tryEmit("Removed \"${entry.title}\" from Discover")
+                loadDiscoverCatalog()
+            }.onFailure { err ->
+                _toastEvents.tryEmit("Delete failed: ${err.message ?: "Permission denied"}")
             }
         }
     }

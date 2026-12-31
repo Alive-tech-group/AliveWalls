@@ -104,16 +104,21 @@
     };
 
     const params = new URLSearchParams(window.location.search);
+    const platform = (params.get("platform") || "desktop").trim().toLowerCase();
     const port = Number(params.get("port") || "0");
     const state = (params.get("state") || "").trim();
     const btn = document.getElementById("signInBtn");
     const statusEl = document.getElementById("status");
 
-    const validCallback = Number.isInteger(port) && port >= 1024 && port <= 65535 && /^[a-zA-Z0-9_-]{12,64}$/.test(state);
+    const isAndroid = platform === "android";
+    const validState = /^[a-zA-Z0-9_-]{12,64}$/.test(state);
+    const validCallback = isAndroid
+      ? validState
+      : (Number.isInteger(port) && port >= 1024 && port <= 65535 && validState);
     if (!validCallback) {
       btn.disabled = true;
       statusEl.className = "status err";
-      statusEl.textContent = "Please launch Google Sign-In directly from the AliveWall desktop app.";
+      statusEl.textContent = "Please launch Google Sign-In directly from the AliveWall app.";
     } else {
       const app = initializeApp(firebaseConfig);
       const auth = getAuth(app);
@@ -134,26 +139,37 @@
           statusEl.className = "status ok";
           statusEl.textContent = "Signed in! Returning to AliveWall...";
 
-          const form = document.createElement("form");
-          form.method = "POST";
-          form.action = `http://localhost:${port}/callback`;
           const fields = {
             state,
             uid: user.uid || "",
             idToken,
             refreshToken,
             displayName: user.displayName || "",
-            photoURL: user.photoURL || ""
+            photoURL: user.photoURL || "",
+            email: user.email || ""
           };
-          for (const [k, v] of Object.entries(fields)) {
-            const input = document.createElement("input");
-            input.type = "hidden";
-            input.name = k;
-            input.value = v;
-            form.appendChild(input);
+
+          if (isAndroid) {
+            const hashParams = new URLSearchParams(fields).toString();
+            const deepLink = `alivewall://auth#${hashParams}`;
+            window.location.href = deepLink;
+            setTimeout(() => {
+              statusEl.innerHTML = `<a href="${deepLink}" style="color:#8b9bff;font-weight:600;text-decoration:underline;">Tap here to return to AliveWall</a>`;
+            }, 900);
+          } else {
+            const form = document.createElement("form");
+            form.method = "POST";
+            form.action = `http://localhost:${port}/callback`;
+            for (const [k, v] of Object.entries(fields)) {
+              const input = document.createElement("input");
+              input.type = "hidden";
+              input.name = k;
+              input.value = v;
+              form.appendChild(input);
+            }
+            document.body.appendChild(form);
+            form.submit();
           }
-          document.body.appendChild(form);
-          form.submit();
         } catch (err) {
           btn.disabled = false;
           statusEl.className = "status err";

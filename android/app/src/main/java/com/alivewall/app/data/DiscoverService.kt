@@ -5,9 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,6 +24,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -41,8 +46,28 @@ data class DiscoverWallpaperEntry(
     val sizeBytes: Long = 0L,
     val tags: List<String> = emptyList(),
     val isCommunity: Boolean = false,
+    val authorUid: String = "",
     val sourcePageUrl: String? = null,
     val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class DiscoverGoogleAccount(
+    val isSignedIn: Boolean = false,
+    val uid: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val photoUrl: String = "",
+    val isAdminModerator: Boolean = false
+)
+
+private data class GoogleCreatorSession(
+    val uid: String,
+    val idToken: String,
+    val refreshToken: String,
+    val expiresAtMs: Long,
+    val displayName: String,
+    val email: String,
+    val photoUrl: String
 )
 
 data class DiscoverCatalogResult(
@@ -99,6 +124,8 @@ class DiscoverService(private val context: Context) {
         const val FIREBASE_WEB_API_KEY = "AIzaSyAQSFrDz1RkrBRpv4tZLlGP_3Ew0Jg8Sg4"
         const val FIRESTORE_COLLECTION = "discover_wallpapers"
         const val ANONYMOUS_UPLOAD_ENDPOINT = "https://catbox.moe/user/api.php"
+        const val GOOGLE_AUTH_BRIDGE_URL = "https://alivewall-discover.web.app/auth.html"
+        private const val ADMIN_EMAIL = "eng.anas.rabie@gmail.com"
 
         const val MAX_UPLOAD_BYTES = 200L * 1024L * 1024L
         const val MAX_PREVIEW_BYTES = 15L * 1024L * 1024L
@@ -196,6 +223,7 @@ class DiscoverService(private val context: Context) {
                 }
                 val sizeBytes = readFsLong(fields, "sizeBytes")
                 val createdAtMs = readFsTimestampMs(fields, "createdAt")
+                val authorUid = readFsString(fields, "uid")
 
                 results.add(
                     DiscoverWallpaperEntry(
@@ -210,6 +238,7 @@ class DiscoverService(private val context: Context) {
                         sizeLabel = formatSize(sizeBytes).ifBlank { null },
                         sizeBytes = sizeBytes,
                         isCommunity = true,
+                        authorUid = authorUid,
                         updatedAtMs = createdAtMs
                     )
                 )
@@ -337,13 +366,102 @@ class DiscoverService(private val context: Context) {
     }
 
     private val authMutex = Mutex()
+    private val googleAuthMutex = Mutex()
     private val sessionFile = File(context.filesDir, "firebase-session.json")
+    private val googleSessionFile = File(context.filesDir, "google-creator-session.json")
+    private val googleAuthStateFile = File(context.filesDir, "google-auth-state.txt")
     private val previewCacheDir = File(context.cacheDir, "discover_previews").apply { mkdirs() }
     @Volatile
     private var cachedSession: FirebaseSession? = null
     @Volatile
+    private var cachedGoogleSession: GoogleCreatorSession? = loadGoogleSessionFromDisk()
+    private val _googleAccount = MutableStateFlow(toPublicGoogleAccount(cachedGoogleSession))
+    val googleAccount: StateFlow<DiscoverGoogleAccount> = _googleAccount.asStateFlow()
+    @Volatile
     var lastCatalogResult: DiscoverCatalogResult? = null
         private set
+
+    fun beginGoogleSignInUrl(): String {
+        val state = UUID.randomUUID().toString().replace("-", "")
+        runCatching { googleAuthStateFile.writeText(state) }
+        return "$GOOGLE_AUTH_BRIDGE_URL?platform=android&state=${Uri.encode(state)}"
+    }
+
+    suspend fun completeGoogleSignInFromUri(uri: Uri): Result<DiscoverGoogleAccount> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rawParams = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: uri.encodedQuery.orEmpty()
+            val params = parseUrlEncodedParams(rawParams)
+            val expectedState = runCatching { googleAuthStateFile.readText().trim() }.getOrDefault("")
+            val state = params["state"].orEmpty().trim()
+            if (expectedState.isBlank() || state != expectedState) {
+                error("Sign-in state expired or invalid. Please try again.")
+            }
+            runCatching { googleAuthStateFile.delete() }
+
+            val uid = params["uid"].orEmpty().trim()
+            val idToken = params["idToken"].orEmpty().trim()
+            val refreshToken = params["refreshToken"].orEmpty().trim()
+            if (uid.isBlank() || idToken.isBlank() || refreshToken.isBlank()) {
+                error("Incomplete Google Sign-In response.")
+            }
+
+            val displayName = params["displayName"].orEmpty().trim().ifBlank { "AliveWall Creator" }
+            val photoUrl = params["photoURL"].orEmpty().trim()
+            val jwtInfo = parseJwtEmailInfo(idToken)
+            val email = jwtInfo.first.ifBlank { params["email"].orEmpty().trim() }
+
+            val session = GoogleCreatorSession(
+                uid = uid,
+                idToken = idToken,
+                refreshToken = refreshToken,
+                expiresAtMs = System.currentTimeMillis() + 50L * 60_000L,
+                displayName = displayName,
+                email = email,
+                photoUrl = photoUrl
+            )
+            googleAuthMutex.withLock {
+                cachedGoogleSession = session
+                saveGoogleSessionQuietly(session)
+            }
+            val account = toPublicGoogleAccount(session)
+            _googleAccount.value = account
+            account
+        }
+    }
+
+    fun signOutGoogle() {
+        cachedGoogleSession = null
+        runCatching { googleSessionFile.delete() }
+        _googleAccount.value = DiscoverGoogleAccount()
+    }
+
+    suspend fun deleteCommunityWallpaper(wallpaperId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val id = wallpaperId.trim()
+            require(id.isNotBlank()) { "Invalid wallpaper ID" }
+            val googleSession = ensureValidGoogleSession()
+                ?: error("Sign in with Google first to delete wallpapers.")
+
+            val docUrl =
+                "https://firestore.googleapis.com/v1/projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/$FIRESTORE_COLLECTION/${Uri.encode(id)}"
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(docUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 14_000
+                    readTimeout = 16_000
+                    requestMethod = "DELETE"
+                    setRequestProperty("Authorization", "Bearer ${googleSession.idToken}")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val errText = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+                    error("Delete rejected (HTTP $code)${if (errText.isNotBlank()) ": $errText" else ""}")
+                }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
 
     suspend fun fetchCatalog(): DiscoverCatalogResult = withContext(Dispatchers.IO) {
         coroutineScope {
@@ -675,7 +793,21 @@ class DiscoverService(private val context: Context) {
             }
 
             onProgress(DiscoverUploadProgress(12, "Connecting to Discover..."))
-            val session = ensureAnonymousSession()
+            val googleSession = if (!safeAuthor.equals("Anonymous", ignoreCase = true)) {
+                ensureValidGoogleSession()
+            } else {
+                null
+            }
+            val session = if (googleSession != null) {
+                FirebaseSession(
+                    uid = googleSession.uid,
+                    idToken = googleSession.idToken,
+                    refreshToken = googleSession.refreshToken,
+                    expiresAtMs = googleSession.expiresAtMs
+                )
+            } else {
+                ensureAnonymousSession()
+            }
 
             var previewUrl = ""
             if (previewFile != null && previewFile.exists()) {
@@ -714,6 +846,9 @@ class DiscoverService(private val context: Context) {
                 put("sizeBytes", JSONObject().put("integerValue", sizeBytes.toString()))
                 put("uid", JSONObject().put("stringValue", session.uid))
                 put("hidden", JSONObject().put("booleanValue", false))
+                if (googleSession != null) {
+                    put("isVerifiedCreator", JSONObject().put("booleanValue", true))
+                }
             }
 
             val writeObj = JSONObject().apply {
@@ -1047,6 +1182,99 @@ class DiscoverService(private val context: Context) {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private suspend fun ensureValidGoogleSession(): GoogleCreatorSession? = googleAuthMutex.withLock {
+        val cur = cachedGoogleSession ?: loadGoogleSessionFromDisk()?.also { cachedGoogleSession = it }
+            ?: return@withLock null
+        if (cur.idToken.isNotBlank() && cur.uid.isNotBlank() &&
+            cur.expiresAtMs > System.currentTimeMillis() + 120_000L
+        ) {
+            return@withLock cur
+        }
+        val refreshed = refreshFirebaseToken(cur.refreshToken) ?: return@withLock null
+        val updated = cur.copy(
+            uid = refreshed.uid.ifBlank { cur.uid },
+            idToken = refreshed.idToken,
+            refreshToken = refreshed.refreshToken,
+            expiresAtMs = refreshed.expiresAtMs
+        )
+        cachedGoogleSession = updated
+        saveGoogleSessionQuietly(updated)
+        _googleAccount.value = toPublicGoogleAccount(updated)
+        updated
+    }
+
+    private fun loadGoogleSessionFromDisk(): GoogleCreatorSession? = runCatching {
+        if (!googleSessionFile.exists()) return@runCatching null
+        val o = JSONObject(googleSessionFile.readText())
+        val uid = o.optString("uid")
+        val refreshToken = o.optString("refreshToken")
+        if (uid.isBlank() || refreshToken.isBlank()) return@runCatching null
+        GoogleCreatorSession(
+            uid = uid,
+            idToken = o.optString("idToken"),
+            refreshToken = refreshToken,
+            expiresAtMs = o.optLong("expiresAtMs", 0L),
+            displayName = o.optString("displayName", "AliveWall Creator"),
+            email = o.optString("email"),
+            photoUrl = o.optString("photoUrl")
+        )
+    }.getOrNull()
+
+    private fun saveGoogleSessionQuietly(session: GoogleCreatorSession) {
+        runCatching {
+            val o = JSONObject().apply {
+                put("uid", session.uid)
+                put("idToken", session.idToken)
+                put("refreshToken", session.refreshToken)
+                put("expiresAtMs", session.expiresAtMs)
+                put("displayName", session.displayName)
+                put("email", session.email)
+                put("photoUrl", session.photoUrl)
+            }
+            googleSessionFile.writeText(o.toString())
+        }
+    }
+
+    private fun toPublicGoogleAccount(session: GoogleCreatorSession?): DiscoverGoogleAccount {
+        if (session == null || session.uid.isBlank()) return DiscoverGoogleAccount()
+        val (jwtEmail, emailVerified) = parseJwtEmailInfo(session.idToken)
+        val effectiveEmail = jwtEmail.ifBlank { session.email }
+        val isAdmin = emailVerified && effectiveEmail.equals(ADMIN_EMAIL, ignoreCase = true)
+        return DiscoverGoogleAccount(
+            isSignedIn = true,
+            uid = session.uid,
+            displayName = session.displayName.ifBlank { effectiveEmail.ifBlank { "Creator" } },
+            email = effectiveEmail,
+            photoUrl = session.photoUrl,
+            isAdminModerator = isAdmin
+        )
+    }
+
+    private fun parseJwtEmailInfo(idToken: String): Pair<String, Boolean> {
+        return runCatching {
+            val parts = idToken.split('.')
+            if (parts.size < 2) return "" to false
+            val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val json = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            val email = json.optString("email", "")
+            val verified = json.optBoolean("email_verified", false)
+            email to verified
+        }.getOrDefault("" to false)
+    }
+
+    private fun parseUrlEncodedParams(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (pair in raw.split('&')) {
+            val idx = pair.indexOf('=')
+            if (idx <= 0) continue
+            val k = runCatching { URLDecoder.decode(pair.substring(0, idx), "UTF-8") }.getOrNull() ?: continue
+            val v = runCatching { URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }.getOrNull().orEmpty()
+            out[k] = v
+        }
+        return out
     }
 
     private fun saveSessionQuietly(session: FirebaseSession) {

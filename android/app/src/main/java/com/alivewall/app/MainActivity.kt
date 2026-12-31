@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
             val discoverCatalog by viewModel.discoverCatalog.collectAsState()
             val downloadingDiscoverId by viewModel.downloadingDiscoverId.collectAsState()
             val discoverUploadProgress by viewModel.discoverUploadProgress.collectAsState()
+            val discoverGoogleAccount by viewModel.discoverGoogleAccount.collectAsState()
             val updateSummary by viewModel.updateSummary.collectAsState()
             val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsState()
             val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
@@ -433,6 +434,10 @@ class MainActivity : ComponentActivity() {
                                 uploadProgress = discoverUploadProgress,
                                 localLibrary = wallpapers,
                                 initialUploadWallpaper = discoverUploadTarget,
+                                googleAccount = discoverGoogleAccount,
+                                onSignInWithGoogle = { openExternalUrl(viewModel.getGoogleSignInUrl()) },
+                                onSignOutGoogle = viewModel::signOutGoogle,
+                                onDeleteEntry = viewModel::deleteDiscoverEntry,
                                 onRefresh = viewModel::loadDiscoverCatalog,
                                 onOpenGitHub = { openExternalUrl(DiscoverService.REPOSITORY_URL) },
                                 onDownloadEntry = { entry ->
@@ -530,7 +535,14 @@ class MainActivity : ComponentActivity() {
         val uris = LinkedHashSet<Uri>()
         when (intent.action) {
             Intent.ACTION_VIEW -> {
-                intent.data?.let(uris::add)
+                val data = intent.data
+                if (data != null && data.scheme == "alivewall" && data.host == "auth") {
+                    intent.action = null
+                    intent.data = null
+                    viewModel.handleGoogleAuthCallback(data)
+                    return
+                }
+                data?.let(uris::add)
             }
             Intent.ACTION_SEND -> {
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(uris::add)

@@ -28,15 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +49,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -51,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alivewall.app.data.DiscoverCatalogResult
+import com.alivewall.app.data.DiscoverGoogleAccount
 import com.alivewall.app.data.DiscoverService
 import com.alivewall.app.data.DiscoverUploadProgress
 import com.alivewall.app.data.DiscoverUploadRequest
@@ -93,6 +101,10 @@ fun DiscoverBottomSheet(
     uploadProgress: DiscoverUploadProgress?,
     localLibrary: List<WallpaperItem>,
     initialUploadWallpaper: WallpaperItem? = null,
+    googleAccount: DiscoverGoogleAccount = DiscoverGoogleAccount(),
+    onSignInWithGoogle: () -> Unit = {},
+    onSignOutGoogle: () -> Unit = {},
+    onDeleteEntry: (DiscoverWallpaperEntry) -> Unit = {},
     onRefresh: () -> Unit,
     onOpenGitHub: () -> Unit,
     onDownloadEntry: (DiscoverWallpaperEntry) -> Unit,
@@ -106,6 +118,7 @@ fun DiscoverBottomSheet(
     var uploadMode by remember(initialUploadWallpaper) { mutableStateOf(initialUploadWallpaper != null) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilterKey by remember { mutableStateOf("all") }
+    var pendingDeleteEntry by remember { mutableStateOf<DiscoverWallpaperEntry?>(null) }
 
     val filterOptions = remember {
         buildList {
@@ -216,12 +229,105 @@ fun DiscoverBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Google Sign-In / Admin Account Bar
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceBright,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (googleAccount.isAdminModerator) Icons.Rounded.AdminPanelSettings
+                            else Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            tint = if (googleAccount.isAdminModerator) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (googleAccount.isSignedIn) googleAccount.displayName else "Guest mode",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (googleAccount.isAdminModerator) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "ADMIN",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = if (googleAccount.isSignedIn) {
+                                    googleAccount.email.ifBlank { "Verified Google account" }
+                                } else {
+                                    "Sign in with Google for verified uploads & admin tools"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (googleAccount.isSignedIn) {
+                        IconButton(onClick = {
+                            haptics.lowTick()
+                            onSignOutGoogle()
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = "Sign out"
+                            )
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.click()
+                                onSignInWithGoogle()
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Sign in", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (uploadMode) {
                 DiscoverUploadPanel(
                     localLibrary = localLibrary,
                     initialWallpaper = initialUploadWallpaper,
+                    defaultAuthor = if (googleAccount.isSignedIn) googleAccount.displayName else "",
                     uploadProgress = uploadProgress,
                     onUpload = { req ->
                         onUpload(req) {
@@ -360,10 +466,19 @@ fun DiscoverBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         items(filteredEntries, key = { it.id }) { entry ->
+                            val canDelete = entry.isCommunity && (
+                                googleAccount.isAdminModerator ||
+                                    (googleAccount.isSignedIn && entry.authorUid.isNotBlank() && entry.authorUid == googleAccount.uid)
+                                )
                             DiscoverCard(
                                 entry = entry,
                                 isDownloading = downloadingId == entry.id,
+                                canDelete = canDelete,
                                 onLoadPreviewFile = onLoadPreviewFile,
+                                onDelete = {
+                                    haptics.thud()
+                                    pendingDeleteEntry = entry
+                                },
                                 onDownload = {
                                     haptics.confirm()
                                     onDownloadEntry(entry)
@@ -375,13 +490,38 @@ fun DiscoverBottomSheet(
             }
         }
     }
+
+    pendingDeleteEntry?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntry = null },
+            icon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+            title = { Text("Delete from Discover?") },
+            text = { Text("Permanently remove \"${target.title}\" from AliveWall Discover for all users?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptics.error()
+                    onDeleteEntry(target)
+                    pendingDeleteEntry = null
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntry = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun DiscoverCard(
     entry: DiscoverWallpaperEntry,
     isDownloading: Boolean,
+    canDelete: Boolean,
     onLoadPreviewFile: suspend (DiscoverWallpaperEntry) -> File?,
+    onDelete: () -> Unit,
     onDownload: () -> Unit
 ) {
     val previewBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = entry.id, key2 = entry.previewUrl) {
@@ -495,6 +635,19 @@ private fun DiscoverCard(
                         )
                     }
 
+                    if (canDelete && !isDownloading) {
+                        FilledTonalIconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete from Discover",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
                     if (isDownloading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(26.dp),
@@ -522,6 +675,7 @@ private fun DiscoverCard(
 private fun DiscoverUploadPanel(
     localLibrary: List<WallpaperItem>,
     initialWallpaper: WallpaperItem? = null,
+    defaultAuthor: String = "",
     uploadProgress: DiscoverUploadProgress?,
     onUpload: (DiscoverUploadRequest) -> Unit
 ) {
@@ -546,7 +700,7 @@ private fun DiscoverUploadPanel(
         mutableStateOf(if (useLibraryMode) selectedLibItem?.title.orEmpty() else "")
     }
     var publishAnonymously by remember { mutableStateOf(false) }
-    var author by remember { mutableStateOf("") }
+    var author by remember(defaultAuthor) { mutableStateOf(defaultAuthor) }
     var category by remember { mutableStateOf(DiscoverService.STANDARD_CATEGORIES.first()) }
     var description by remember { mutableStateOf("") }
 

@@ -368,8 +368,9 @@ public sealed partial class UpdateService
         bool sawNotFound = false;
         string? networkError = null;
 
-        // 1. Fetch releases.txt from GitHub repo root (main) or Stable release asset
-        foreach (var candidateUrl in new[] { ReleasesManifestRawUrl, ReleasesManifestAssetUrl })
+        // 1. Fetch releases.txt from Stable release asset FIRST (always atomically in sync with uploaded binaries,
+        //    zero 5-minute Fastly raw.githubusercontent.com CDN lag!), with raw main branch as fallback.
+        foreach (var candidateUrl in new[] { ReleasesManifestAssetUrl, ReleasesManifestRawUrl })
         {
             try
             {

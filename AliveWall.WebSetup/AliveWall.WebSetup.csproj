@@ -11,7 +11,7 @@
     <ApplicationIcon>..\AliveWall.App\Assets\AliveWall.ico</ApplicationIcon>
     <RootNamespace>AliveWall.WebSetup</RootNamespace>
     <AssemblyName>AliveWall-Setup</AssemblyName>
-    <Version>1.0.11</Version>
+    <Version>1.0.12</Version>
     <Product>AliveWall Web Setup</Product>
     <Authors>Mas_7er (Alive Tech Group)</Authors>
     <Company>Alive Tech Group</Company>

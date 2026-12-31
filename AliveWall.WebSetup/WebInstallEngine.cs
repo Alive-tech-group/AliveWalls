@@ -42,7 +42,7 @@ namespace AliveWall.WebSetup
 
     internal static class WebInstallEngine
     {
-        public const string DefaultVersion = "1.0.11";
+        public const string DefaultVersion = "1.0.12";
         public const string RepositoryUrl = "https://github.com/Alive-tech-group/AliveWalls";
         public const string TelegramUrl = "https://t.me/mas_7er";
         public const string ReleasesManifestRawUrl = "https://raw.githubusercontent.com/Alive-tech-group/AliveWalls/main/releases.txt";
@@ -109,7 +109,8 @@ namespace AliveWall.WebSetup
             string manifestText = null;
             long bust = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            foreach (var baseUrl in new[] { ReleasesManifestRawUrl, ReleasesManifestAssetUrl })
+            // Prefer Stable release asset FIRST (atomically in sync with AliveWall-App.zip, no 5-min Fastly cache lag)
+            foreach (var baseUrl in new[] { ReleasesManifestAssetUrl, ReleasesManifestRawUrl })
             {
                 try
                 {

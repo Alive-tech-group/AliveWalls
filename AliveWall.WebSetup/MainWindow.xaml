@@ -1,0 +1,203 @@
+<Window x:Class="AliveWall.WebSetup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AliveWall Setup"
+        Width="640"
+        Height="536"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{StaticResource FluentTextFont}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42"
+                      CornerRadius="10"
+                      GlassFrameThickness="-1"
+                      ResizeBorderThickness="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="42" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Clean Windows 11 Custom Title Bar -->
+        <Grid Grid.Row="0" Background="Transparent">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                <Image Source="pack://application:,,,/Assets/AliveWall.png" Width="18" Height="18"
+                       Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="AliveWall Setup" FontSize="12.5" FontWeight="Medium"
+                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" ToolTip="Minimize" Click="Minimize_Click" />
+                <Button Style="{StaticResource CaptionCloseBtn}" Content="&#xE8BB;" ToolTip="Close" Click="Close_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Elevated Windows 11 Layer Content Surface -->
+        <Border Grid.Row="1" Margin="14,2,14,14" CornerRadius="12" ClipToBounds="True"
+                Background="{DynamicResource LayerSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1">
+            <Grid Margin="26,22,26,22">
+
+                <!-- VIEW 1: INSTALL CONFIGURATION -->
+                <Grid x:Name="ViewInstallSetup" Visibility="Visible">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Brand Hero Header -->
+                    <DockPanel Grid.Row="0" Margin="0,0,0,18">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource FluentSecondaryBtn}" Padding="10,5" Margin="0,0,6,0"
+                                    ToolTip="Developer Mas_7er on Telegram" Click="OpenTelegram_Click">
+                                <TextBlock Text="Mas_7er" FontSize="11.5" FontWeight="SemiBold" />
+                            </Button>
+                            <Button Style="{StaticResource FluentSecondaryBtn}" Padding="10,5"
+                                    ToolTip="AliveWall on GitHub" Click="OpenGitHub_Click">
+                                <TextBlock Text="GitHub" FontSize="11.5" />
+                            </Button>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="pack://application:,,,/Assets/AliveWall.png" Width="46" Height="46"
+                                   Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="InstallHeadingText" Text="Install AliveWall"
+                                               FontFamily="{StaticResource FluentDisplayFont}"
+                                               FontSize="22" FontWeight="SemiBold" />
+                                    <Border CornerRadius="5" Padding="7,1.5" Margin="9,0,0,0" VerticalAlignment="Center"
+                                            Background="{DynamicResource ControlBgBrush}">
+                                        <TextBlock x:Name="VersionPillText" Text="Web Setup" FontSize="10.5" FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="A Living Space Beyond the Desktop • Alive Tech Group"
+                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,1,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Settings Cards -->
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="Install Location" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,6" />
+                        <Border CornerRadius="9" Padding="12" Margin="0,0,0,14"
+                                Background="{DynamicResource CardSurfaceBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="InstallPathBox" Grid.Column="0" Margin="0,0,8,0"
+                                         Style="{StaticResource FluentTextBox}" />
+                                <Button Grid.Column="1" Style="{StaticResource FluentSecondaryBtn}"
+                                        Content="Browse..." Click="BrowseFolder_Click" />
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="Setup Options" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,6" />
+                        <Border CornerRadius="9" Padding="14,10"
+                                Background="{DynamicResource CardSurfaceBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel Margin="0,3,0,10">
+                                    <CheckBox x:Name="DesktopShortcutToggle" DockPanel.Dock="Right"
+                                              Style="{StaticResource FluentToggleSwitch}" IsChecked="True" />
+                                    <TextBlock Text="Create Desktop Shortcut" FontSize="13.5" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,0,0,10" />
+                                <DockPanel Margin="0,0,0,10">
+                                    <CheckBox x:Name="StartMenuToggle" DockPanel.Dock="Right"
+                                              Style="{StaticResource FluentToggleSwitch}" IsChecked="True" />
+                                    <TextBlock Text="Add to Start Menu &amp; Windows Installed Apps" FontSize="13.5" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,0,0,10" />
+                                <DockPanel Margin="0,0,0,10">
+                                    <CheckBox x:Name="StartupToggle" DockPanel.Dock="Right"
+                                              Style="{StaticResource FluentToggleSwitch}" IsChecked="True" />
+                                    <TextBlock Text="Start AliveWall automatically with Windows" FontSize="13.5" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,0,0,10" />
+                                <DockPanel Margin="0,0,0,2">
+                                    <CheckBox x:Name="LaunchAfterToggle" DockPanel.Dock="Right"
+                                              Style="{StaticResource FluentToggleSwitch}" IsChecked="True" />
+                                    <TextBlock Text="Launch AliveWall after installation" FontSize="13.5" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Bottom Footer Bar -->
+                    <DockPanel Grid.Row="2" Margin="0,16,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource FluentSecondaryBtn}" Padding="18,9" Margin="0,0,10,0"
+                                    Content="Cancel" Click="Close_Click" />
+                            <Button x:Name="InstallBtn" Style="{StaticResource FluentPrimaryBtn}"
+                                    Click="StartInstall_Click">
+                                <TextBlock x:Name="InstallBtnText" Text="Install AliveWall" Foreground="White" FontWeight="SemiBold" />
+                            </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="FooterHintText"
+                                   Text="Lightweight Web Installer • SHA-256 verified • No admin required"
+                                   FontSize="11.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </DockPanel>
+                </Grid>
+
+                <!-- VIEW 2: LIVE DOWNLOAD & INSTALL PROGRESS -->
+                <StackPanel x:Name="ViewProgress" Visibility="Collapsed" VerticalAlignment="Center" Margin="20,0">
+                    <Image Source="pack://application:,,,/Assets/AliveWall.png" Width="64" Height="64"
+                           HorizontalAlignment="Center" Margin="0,0,0,18" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock x:Name="ProgressTitleText" Text="Downloading AliveWall..."
+                               FontFamily="{StaticResource FluentDisplayFont}"
+                               FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="ProgressDetailText" Text="Connecting to GitHub..."
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center" Margin="0,6,0,22" TextTrimming="CharacterEllipsis" />
+                    <ProgressBar x:Name="SetupProgressBar" Style="{StaticResource FluentProgressBar}"
+                                 Minimum="0" Maximum="100" Value="0" />
+                    <DockPanel Margin="0,10,0,0">
+                        <TextBlock x:Name="ProgressPercentText" DockPanel.Dock="Right" Text="0%" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentHoverBrush}" VerticalAlignment="Center" />
+                        <Button x:Name="CancelDownloadBtn" Style="{StaticResource FluentSecondaryBtn}"
+                                Padding="12,5" HorizontalAlignment="Left" Content="Cancel" Click="CancelDownload_Click" />
+                    </DockPanel>
+                </StackPanel>
+
+                <!-- VIEW 3: COMPLETION / ERROR VIEW -->
+                <StackPanel x:Name="ViewDone" Visibility="Collapsed" VerticalAlignment="Center" Margin="20,0">
+                    <Border x:Name="DoneIconCircle" Width="68" Height="68" CornerRadius="34" HorizontalAlignment="Center"
+                            Margin="0,0,0,18" Background="#2810B981">
+                        <TextBlock x:Name="DoneIconGlyph" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="30"
+                                   Foreground="#34D399" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="DoneTitleText" Text="AliveWall is Ready!"
+                               FontFamily="{StaticResource FluentDisplayFont}"
+                               FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="DoneSubtitleText" Text="Installed cleanly to your system."
+                               FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
+                               Margin="0,8,0,26" MaxWidth="460" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="DoneLaunchBtn" Style="{StaticResource FluentPrimaryBtn}"
+                                Margin="0,0,10,0" Content="Launch AliveWall" Click="DoneLaunch_Click" />
+                        <Button Style="{StaticResource FluentSecondaryBtn}" Padding="20,9"
+                                Content="Finish" Click="Close_Click" />
+                    </StackPanel>
+                </StackPanel>
+
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

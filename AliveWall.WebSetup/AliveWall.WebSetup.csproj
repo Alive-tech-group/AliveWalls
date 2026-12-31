@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\AliveWall.App\Assets\AliveWall.ico</ApplicationIcon>
+    <RootNamespace>AliveWall.WebSetup</RootNamespace>
+    <AssemblyName>AliveWall-Setup</AssemblyName>
+    <Version>1.0.9</Version>
+    <Product>AliveWall Web Setup</Product>
+    <Authors>Mas_7er (Alive Tech Group)</Authors>
+    <Company>Alive Tech Group</Company>
+    <Copyright>Copyright © 2026 Alive Tech Group</Copyright>
+    <Description>Lightweight Windows 11 Fluent Web Installer for AliveWall by Alive Tech Group.</Description>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\AliveWall.App\Assets\AliveWall.png" Link="Assets\AliveWall.png" />
+  </ItemGroup>
+
+</Project>

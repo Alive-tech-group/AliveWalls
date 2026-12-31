@@ -149,7 +149,7 @@
                                 </StackPanel>
                             </ui:Button>
                         </StackPanel>
-                        <TextBlock Text="Includes 58 live scenes • No admin prompt required"
+                        <TextBlock Text="A Living Space Beyond the Desktop • No admin prompt required"
                                    FontSize="11.5" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </DockPanel>

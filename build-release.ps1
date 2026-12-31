@@ -2,6 +2,7 @@
     [string]$Version = "",
     [string]$Notes = "Initial Stable Release",
     [string]$DownloadUrl = "https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Setup.exe",
+    [string]$AppZipDownloadUrl = "https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-App.zip",
     [string]$DeltaDownloadUrl = "https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Update.zip"
 )
 
@@ -12,12 +13,10 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $winRoot        = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appProj        = Join-Path $winRoot 'AliveWall.App\AliveWall.App.csproj'
 $installerProj  = Join-Path $winRoot 'AliveWall.Installer\AliveWall.Installer.csproj'
-$payloadDir     = Join-Path $winRoot 'AliveWall.Installer\Payload'
-$payloadZip     = Join-Path $payloadDir 'AliveWallPayload.zip'
+$webSetupProj   = Join-Path $winRoot 'AliveWall.WebSetup\AliveWall.WebSetup.csproj'
 $releaseDir     = Join-Path $winRoot 'Release'
 $appPublishDir  = Join-Path $winRoot 'obj\publish-app-x64'
 $uninstPubDir   = Join-Path $winRoot 'obj\publish-uninst-x64'
-$setupPubDir    = Join-Path $winRoot 'obj\publish-setup-x64'
 $manifest       = Join-Path $winRoot 'releases.txt'
 $fileManifest   = Join-Path $winRoot 'release-file-manifest.json'
 
@@ -27,7 +26,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     if ([string]::IsNullOrWhiteSpace($Version)) { $Version = '1.0.0' }
 }
 
-Write-Host "=== AliveWall Fluent Installer & Smart Delta Builder (v$Version) ===" -ForegroundColor Cyan
+Write-Host "=== AliveWall Tiny Fluent Web Installer & Smart Delta Builder (v$Version) ===" -ForegroundColor Cyan
 
 # 1. Publish AliveWall.App (self-contained win-x64 directory, cleanly named AliveWall.exe)
 Write-Host "[1/7] Publishing AliveWall.exe application files (win-x64 self-contained)..."
@@ -56,9 +55,8 @@ if (-not (Test-Path $installedAppExe)) { throw "AliveWall.exe not found in $appP
 $appExeSha256 = (Get-FileHash -Path $installedAppExe -Algorithm SHA256).Hash.ToUpperInvariant()
 Write-Host "      AliveWall.exe SHA-256: $appExeSha256"
 
-# 2. Build lightweight Fluent Uninstall.exe (self-contained apphost/runtimeconfig sharing the installed .NET 8 + WPF-UI runtime, zero payload duplication & zero system .NET dependency!)
+# 2. Build self-contained shared-runtime Fluent Uninstall.exe (zero system .NET dependency!)
 Write-Host "[2/7] Building Fluent Uninstall.exe companion (self-contained shared runtime)..."
-if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
 if (Test-Path $uninstPubDir) { Remove-Item $uninstPubDir -Recurse -Force }
 
 & 'C:\Program Files\dotnet\dotnet.exe' publish $installerProj `
@@ -121,7 +119,6 @@ foreach ($pf in $publishedFiles) {
             $deltaRelPaths.Add($rel)
         }
     } else {
-        # First manifest baseline: include only AliveWall's own app binaries & templates (~1-2 MB)
         if ($isCoreAppFile) {
             $deltaRelPaths.Add($rel)
         }
@@ -167,68 +164,53 @@ $deltaSha256 = (Get-FileHash -Path $deltaZipPath -Algorithm SHA256).Hash.ToUpper
 Write-Host "      AliveWall-Update.zip ($deltaMb MB, $($deltaRelPaths.Count) files)" -ForegroundColor Green
 Write-Host "      Delta SHA-256: $deltaSha256" -ForegroundColor Green
 
-# Persist full file hash manifest for future delta diffs
 $manifestSaveObj = [ordered]@{
     version = $Version
     files   = $currentHashes
 }
 [System.IO.File]::WriteAllText($fileManifest, ($manifestSaveObj | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
 
-# 4. Compress complete app folder into embedded AliveWallPayload.zip (for full new-user Fluent Installer)
-Write-Host "[4/7] Compressing complete application payload into AliveWallPayload.zip..."
-New-Item -ItemType Directory -Path $payloadDir -Force | Out-Null
-if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
-[System.IO.Compression.ZipFile]::CreateFromDirectory($appPublishDir, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-$payloadMb = [math]::Round((Get-Item $payloadZip).Length / 1MB, 2)
-Write-Host "      AliveWallPayload.zip ($payloadMb MB)"
+# 4. Compress complete application package (AliveWall-App.zip — downloaded & SHA-256 verified by the tiny Web Installer)
+Write-Host "[4/7] Packaging AliveWall-App.zip (downloaded by the tiny Web Installer)..."
+$appZipPath = Join-Path $releaseDir 'AliveWall-App.zip'
+if (Test-Path $appZipPath) { Remove-Item $appZipPath -Force }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($appPublishDir, $appZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+$appZipMb = [math]::Round((Get-Item $appZipPath).Length / 1MB, 2)
+$appZipSha256 = (Get-FileHash -Path $appZipPath -Algorithm SHA256).Hash.ToUpperInvariant()
+Write-Host "      AliveWall-App.zip ($appZipMb MB)" -ForegroundColor Green
+Write-Host "      App ZIP SHA-256: $appZipSha256" -ForegroundColor Green
 
-# 5. Publish standalone single-file Fluent Installer (AliveWall-Setup.exe)
-Write-Host "[5/7] Publishing standalone Windows 11 Fluent installer (AliveWall-Setup.exe)..."
-if (Test-Path $setupPubDir) { Remove-Item $setupPubDir -Recurse -Force }
+# 5. Build ultra-tiny Windows 11 Fluent Web Installer (AliveWall-Setup.exe ~80 KB!)
+Write-Host "[5/7] Building tiny Windows 11 Fluent Web Installer (AliveWall-Setup.exe)..."
+& 'C:\Program Files\dotnet\dotnet.exe' build $webSetupProj `
+    --no-restore `
+    -c Release `
+    -p:Version=$Version `
+    -m:1 `
+    -p:UseSharedCompilation=false `
+    -v:minimal
+if ($LASTEXITCODE -ne 0) { throw "AliveWall.WebSetup build failed with exit code $LASTEXITCODE" }
 
-try {
-    & 'C:\Program Files\dotnet\dotnet.exe' publish $installerProj `
-        --no-restore `
-        -c Release `
-        -r win-x64 `
-        --self-contained true `
-        -p:PublishSingleFile=true `
-        -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true `
-        -p:AssemblyName=AliveWall-Setup `
-        -p:DebugType=None `
-        -p:DebugSymbols=false `
-        -p:Version=$Version `
-        -m:1 `
-        -p:UseSharedCompilation=false `
-        -o $setupPubDir `
-        -v:minimal
-    if ($LASTEXITCODE -ne 0) { throw "AliveWall-Setup publish failed with exit code $LASTEXITCODE" }
-}
-finally {
-    if (Test-Path $payloadDir) { Remove-Item $payloadDir -Recurse -Force }
-}
-
-$publishedSetup = Join-Path $setupPubDir 'AliveWall-Setup.exe'
-if (-not (Test-Path $publishedSetup)) { throw "AliveWall-Setup.exe not found in $setupPubDir" }
+$builtWebSetup = Join-Path $winRoot 'AliveWall.WebSetup\bin\Release\net48\AliveWall-Setup.exe'
+if (-not (Test-Path $builtWebSetup)) { throw "AliveWall-Setup.exe not found at $builtWebSetup" }
 
 $legacyStandalone = Join-Path $releaseDir 'AliveWall.exe'
 if (Test-Path $legacyStandalone) { Remove-Item $legacyStandalone -Force }
 
 $finalSetup = Join-Path $releaseDir 'AliveWall-Setup.exe'
-Copy-Item $publishedSetup $finalSetup -Force
-$setupMb = [math]::Round((Get-Item $finalSetup).Length / 1MB, 2)
+Copy-Item $builtWebSetup $finalSetup -Force
+$setupKb = [math]::Round((Get-Item $finalSetup).Length / 1KB, 1)
 $setupSha256 = (Get-FileHash -Path $finalSetup -Algorithm SHA256).Hash.ToUpperInvariant()
-Write-Host "      AliveWall-Setup.exe ($setupMb MB)"
+Write-Host "      AliveWall-Setup.exe ($setupKb KB)" -ForegroundColor Green
 Write-Host "      Setup SHA-256: $setupSha256" -ForegroundColor Green
 
-# 6. Update releases.txt with Smart Delta (.zip), Full Setup (.exe), AND Installed App Binary SHA-256 hashes
+# 6. Update releases.txt with Smart Delta (.zip), Tiny Web Setup (.exe), Full App Package (.zip), and Installed App Binary SHA-256 hashes
 Write-Host "[6/7] Recording v$Version SHA-256 hashes in releases.txt..."
 $header = @(
     "# AliveWall Windows Official Releases Registry (Alive Tech Group • Mas_7er — https://t.me/mas_7er)",
     "# Repository: https://github.com/Alive-tech-group/AliveWalls/releases/tag/Stable",
     "# Format: version | sha256 | filename | download_url | notes",
-    "# AliveWall strictly verifies installed AliveWall.exe, Smart Delta AliveWall-Update.zip, and AliveWall-Setup.exe against this file.",
+    "# AliveWall strictly verifies installed AliveWall.exe, Smart Delta AliveWall-Update.zip, AliveWall-App.zip, and AliveWall-Setup.exe against this file.",
     ""
 )
 
@@ -244,7 +226,8 @@ if (Test-Path $manifest) {
     }
 }
 $existingEntries.Add("$Version | $deltaSha256 | AliveWall-Update.zip | $DeltaDownloadUrl | $Notes (Smart Delta Update — $deltaMb MB)")
-$existingEntries.Add("$Version | $setupSha256 | AliveWall-Setup.exe | $DownloadUrl | $Notes (Full Fluent Installer)")
+$existingEntries.Add("$Version | $setupSha256 | AliveWall-Setup.exe | $DownloadUrl | $Notes (Tiny Fluent Web Installer — $setupKb KB)")
+$existingEntries.Add("$Version | $appZipSha256 | AliveWall-App.zip | $AppZipDownloadUrl | $Notes (Complete App Package — $appZipMb MB)")
 $existingEntries.Add("$Version | $appExeSha256 | AliveWall.exe | $DownloadUrl | $Notes (Installed App Binary)")
 
 $outLines = @($header) + @($existingEntries)
@@ -290,11 +273,13 @@ finally {
 }
 
 Write-Host ""
-Write-Host "=== SMART DELTA + FLUENT INSTALLER RELEASE READY ===" -ForegroundColor Green
+Write-Host "=== TINY FLUENT WEB INSTALLER + SMART DELTA RELEASE READY ===" -ForegroundColor Green
+Write-Host "  Tiny Web Setup: $finalSetup ($setupKb KB)"
+Write-Host "  Setup SHA-256:  $setupSha256"
+Write-Host "  Full App ZIP:   $appZipPath ($appZipMb MB)"
+Write-Host "  App ZIP SHA256: $appZipSha256"
 Write-Host "  Smart Delta:    $deltaZipPath ($deltaMb MB — $($deltaRelPaths.Count) files)"
 Write-Host "  Delta SHA-256:  $deltaSha256"
-Write-Host "  Full Installer: $finalSetup ($setupMb MB)"
-Write-Host "  Setup SHA-256:  $setupSha256"
 Write-Host "  App SHA-256:    $appExeSha256"
 Write-Host "  Source ZIP:     $sourceZip ($zipMb MB)"
 Write-Host "  Manifest:       $(Join-Path $releaseDir 'releases.txt')"

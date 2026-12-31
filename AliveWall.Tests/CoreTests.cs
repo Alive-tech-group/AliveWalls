@@ -677,4 +677,46 @@ public class CoreTests
         Assert.Equal("Telegram", parsed.SocialLabel);
         Assert.Equal("https://t.me/mas_7er", parsed.SocialUrl);
     }
+
+    [Fact]
+    public void UpdateService_EnforcesMinBaseAndRuntimeChecksForDeltaJumps()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), "AliveWall-DeltaGuard-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var fakeExe = Path.Combine(tmpDir, "AliveWall.exe");
+            File.WriteAllText(fakeExe, "EXE");
+
+            var deltaEntry = new ReleaseManifestEntry(
+                SmartVersion.ParseOrZero("1.0.10"),
+                "1.0.10",
+                new string('A', 64),
+                "AliveWall-Update.zip",
+                "https://github.com/Alive-tech-group/AliveWalls/releases/download/Stable/AliveWall-Update.zip",
+                "Cumulative update (Smart Delta Update — 0.55 MB) [minBase=1.0.5]");
+
+            Assert.Equal("1.0.5", UpdateService.ExtractMinBaseVersion(deltaEntry.Notes)?.Raw);
+
+            // Missing runtime DLLs must block delta and trigger full Web Installer fallback
+            Assert.False(UpdateService.CanApplyDeltaUpdate(fakeExe, SmartVersion.ParseOrZero("1.0.5"), deltaEntry));
+
+            foreach (var f in new[] { "coreclr.dll", "hostfxr.dll", "wpfgfx_cor3.dll", "WebView2Loader.dll", "Wpf.Ui.dll", "NAudio.Core.dll", "AliveWall.dll" })
+                File.WriteAllText(Path.Combine(tmpDir, f), "DLL");
+
+            // Jumping from v1.0.5 -> v1.0.10 (skipping 1.0.6..1.0.9) is SAFE with cumulative delta
+            Assert.True(UpdateService.CanApplyDeltaUpdate(fakeExe, SmartVersion.ParseOrZero("1.0.5"), deltaEntry));
+
+            // Jumping from v1.0.2 -> v1.0.10 (< minBase 1.0.5) MUST be blocked so full Web Setup runs instead!
+            Assert.False(UpdateService.CanApplyDeltaUpdate(fakeExe, SmartVersion.ParseOrZero("1.0.2"), deltaEntry));
+
+            // Future major runtime bump [minBase=2.0.0] MUST block delta for v1.0.9 users
+            var majorDelta = deltaEntry with { Notes = "Major .NET upgrade [minBase=2.0.0]" };
+            Assert.False(UpdateService.CanApplyDeltaUpdate(fakeExe, SmartVersion.ParseOrZero("1.0.9"), majorDelta));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
+    }
 }

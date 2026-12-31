@@ -288,15 +288,53 @@ public sealed partial class UpdateService
          fileName.Contains("delta", StringComparison.OrdinalIgnoreCase) ||
          fileName.Contains("patch", StringComparison.OrdinalIgnoreCase));
 
-    public static bool CanApplyDeltaUpdate(string? currentExePath)
+    private static readonly string[] RequiredDeltaRuntimeFiles =
+    [
+        "coreclr.dll",
+        "hostfxr.dll",
+        "wpfgfx_cor3.dll",
+        "WebView2Loader.dll",
+        "Wpf.Ui.dll",
+        "NAudio.Core.dll",
+        "AliveWall.dll"
+    ];
+
+    public static SmartVersion? ExtractMinBaseVersion(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        var m = MinBaseTagRegex().Match(notes);
+        if (m.Success && SmartVersion.TryParse(m.Groups["ver"].Value, out var parsed))
+            return parsed;
+        return null;
+    }
+
+    public static bool CanApplyDeltaUpdate(
+        string? currentExePath,
+        SmartVersion? currentVersion = null,
+        ReleaseManifestEntry? deltaEntry = null)
     {
         if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath))
             return false;
         var dir = Path.GetDirectoryName(currentExePath);
         if (string.IsNullOrWhiteSpace(dir)) return false;
-        // Delta patch applies directly on top of any self-contained AliveWall installation
-        return File.Exists(Path.Combine(dir, "coreclr.dll")) &&
-               File.Exists(Path.Combine(dir, "AliveWall.dll"));
+
+        // 1. Every core runtime & third-party base DLL must already exist intact on disk
+        foreach (var reqFile in RequiredDeltaRuntimeFiles)
+        {
+            if (!File.Exists(Path.Combine(dir, reqFile)))
+                return false;
+        }
+
+        // 2. Enforce [minBase=X.Y.Z] so jumping from an incompatible older baseline
+        //    (e.g. v1.0.2 -> v1.0.10 or across a major runtime bump) automatically falls back to full Web Setup!
+        if (deltaEntry is not null && currentVersion is not null)
+        {
+            var minBase = ExtractMinBaseVersion(deltaEntry.Notes);
+            if (minBase is not null && currentVersion.CompareTo(minBase) < 0)
+                return false;
+        }
+
+        return true;
     }
 
     public static string NormalizeSha256(string? input)
@@ -406,14 +444,15 @@ public sealed partial class UpdateService
         }
 
         // Pick preferred downloadable entry:
-        // Prefer lightweight Smart Delta patch (AliveWall-Update.zip, ~1-3 MB) when base runtime is already installed;
-        // otherwise fall back seamlessly to the full Fluent installer (AliveWall-Setup.exe).
+        // Prefer cumulative Smart Delta patch (AliveWall-Update.zip, ~0.5 MB) ONLY when the installed base runtime
+        // is intact AND currentVersion >= [minBase=...]; otherwise automatically fall back to the tiny Web Installer
+        // (AliveWall-Setup.exe -> full SHA-256-verified AliveWall-App.zip) so version jumps NEVER miss any files!
         var highestVer = entries[0].Version;
-        bool deltaEligible = CanApplyDeltaUpdate(exePath);
         var highestEntries = entries.Where(e => e.Version.Equals(highestVer)).ToList();
-        var latest = (deltaEligible
-                ? highestEntries.FirstOrDefault(e => IsDeltaPackageFileName(e.FileName))
-                : null)
+        var deltaCandidate = highestEntries.FirstOrDefault(e => IsDeltaPackageFileName(e.FileName));
+        bool deltaEligible = deltaCandidate is not null &&
+                             CanApplyDeltaUpdate(exePath, currentVersion, deltaCandidate);
+        var latest = (deltaEligible ? deltaCandidate : null)
             ?? highestEntries.OrderByDescending(e => IsInstallerFileName(e.FileName)).First();
 
         var currentEntries = entries.Where(e => e.Version.Equals(currentVersion)).ToList();
@@ -748,6 +787,16 @@ public sealed partial class UpdateService
                         }
                     }
 
+                    # Clean up empty folders left behind after removing retired assets
+                    $builtInsDir = Join-Path $installDir 'Assets\BuiltInWallpapers'
+                    if (Test-Path $builtInsDir) {
+                        Get-ChildItem $builtInsDir -Directory -Recurse | Sort-Object FullName -Descending | ForEach-Object {
+                            if ((Get-ChildItem $_.FullName -Force -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0) {
+                                Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+                            }
+                        }
+                    }
+
                     if ('{{safeVer}}' -ne '') {
                         $regKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AliveWall'
                         if (Test-Path $regKey) {
@@ -835,4 +884,7 @@ public sealed partial class UpdateService
 
     [GeneratedRegex("^[0-9A-Fa-f]{64}$")]
     private static partial Regex Sha256HexRegex();
+
+    [GeneratedRegex(@"\[minBase=(?<ver>[0-9A-Za-z._-]+)\]", RegexOptions.IgnoreCase)]
+    private static partial Regex MinBaseTagRegex();
 }

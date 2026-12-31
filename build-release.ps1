@@ -19,6 +19,7 @@ $appPublishDir  = Join-Path $winRoot 'obj\publish-app-x64'
 $uninstPubDir   = Join-Path $winRoot 'obj\publish-uninst-x64'
 $manifest       = Join-Path $winRoot 'releases.txt'
 $fileManifest   = Join-Path $winRoot 'release-file-manifest.json'
+$baseManifest   = Join-Path $winRoot 'base-runtime-manifest.json'
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     [xml]$csproj = Get-Content $appProj
@@ -80,19 +81,22 @@ foreach ($uf in @('Uninstall.exe', 'Uninstall.dll', 'Uninstall.deps.json', 'Unin
     if (Test-Path $src) { Copy-Item $src (Join-Path $appPublishDir $uf) -Force }
 }
 
-# 3. Build Smart Delta Update Package (AliveWall-Update.zip — ONLY changed/new files!)
-Write-Host "[3/7] Building Smart Delta Update package (AliveWall-Update.zip)..."
+# 3. Build Cumulative Smart Delta Update Package (AliveWall-Update.zip — diffed against immutable base-runtime-manifest.json so skipping ANY number of versions is 100% safe!)
+Write-Host "[3/7] Building Cumulative Smart Delta Update package (AliveWall-Update.zip)..."
 New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
 
-$prevHashes = @{}
-$prevVersion = ""
-if (Test-Path $fileManifest) {
+$baseHashes = @{}
+$minBaseVersion = $Version
+$diffSourcePath = if (Test-Path $baseManifest) { $baseManifest } elseif (Test-Path $fileManifest) { $fileManifest } else { $null }
+if ($diffSourcePath) {
     try {
-        $prevObj = Get-Content $fileManifest -Raw | ConvertFrom-Json
-        $prevVersion = [string]$prevObj.version
-        if ($prevObj.files) {
-            foreach ($prop in $prevObj.files.PSObject.Properties) {
-                $prevHashes[$prop.Name] = [string]$prop.Value
+        $baseObj = Get-Content $diffSourcePath -Raw | ConvertFrom-Json
+        if (-not [string]::IsNullOrWhiteSpace([string]$baseObj.version)) {
+            $minBaseVersion = [string]$baseObj.version
+        }
+        if ($baseObj.files) {
+            foreach ($prop in $baseObj.files.PSObject.Properties) {
+                $baseHashes[$prop.Name] = [string]$prop.Value
             }
         }
     } catch { }
@@ -114,8 +118,8 @@ foreach ($pf in $publishedFiles) {
         $rel -like 'Assets/Templates/*'
     )
 
-    if ($prevHashes.Count -gt 0) {
-        if ($isCoreAppFile -or (-not $prevHashes.ContainsKey($rel)) -or ($prevHashes[$rel] -ne $hash)) {
+    if ($baseHashes.Count -gt 0) {
+        if ($isCoreAppFile -or (-not $baseHashes.ContainsKey($rel)) -or ($baseHashes[$rel] -ne $hash)) {
             $deltaRelPaths.Add($rel)
         }
     } else {
@@ -126,8 +130,8 @@ foreach ($pf in $publishedFiles) {
 }
 
 $removedFiles = New-Object System.Collections.Generic.List[string]
-if ($prevHashes.Count -gt 0) {
-    foreach ($oldRel in $prevHashes.Keys) {
+if ($baseHashes.Count -gt 0) {
+    foreach ($oldRel in $baseHashes.Keys) {
         if (-not $currentHashes.Contains($oldRel)) {
             $removedFiles.Add($oldRel)
         }
@@ -145,10 +149,12 @@ try {
     }
 
     $deltaMetaObj = [ordered]@{
-        version      = $Version
-        baseVersion  = $prevVersion
-        changedCount = $deltaRelPaths.Count
-        removedFiles = @($removedFiles)
+        version        = $Version
+        minBaseVersion = $minBaseVersion
+        cumulative     = $true
+        changedCount   = $deltaRelPaths.Count
+        removedCount   = $removedFiles.Count
+        removedFiles   = @($removedFiles)
     }
     $metaJson = $deltaMetaObj | ConvertTo-Json -Depth 4
     $metaEntry = $deltaArchive.CreateEntry('delta-manifest.json', [System.IO.Compression.CompressionLevel]::Optimal)
@@ -161,7 +167,7 @@ finally {
 
 $deltaMb = [math]::Round((Get-Item $deltaZipPath).Length / 1MB, 2)
 $deltaSha256 = (Get-FileHash -Path $deltaZipPath -Algorithm SHA256).Hash.ToUpperInvariant()
-Write-Host "      AliveWall-Update.zip ($deltaMb MB, $($deltaRelPaths.Count) files)" -ForegroundColor Green
+Write-Host "      AliveWall-Update.zip ($deltaMb MB, $($deltaRelPaths.Count) files, $($removedFiles.Count) removals, cumulative from v$minBaseVersion)" -ForegroundColor Green
 Write-Host "      Delta SHA-256: $deltaSha256" -ForegroundColor Green
 
 $manifestSaveObj = [ordered]@{
@@ -169,6 +175,9 @@ $manifestSaveObj = [ordered]@{
     files   = $currentHashes
 }
 [System.IO.File]::WriteAllText($fileManifest, ($manifestSaveObj | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+if (-not (Test-Path $baseManifest)) {
+    [System.IO.File]::WriteAllText($baseManifest, ($manifestSaveObj | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+}
 
 # 4. Compress complete application package (AliveWall-App.zip — downloaded & SHA-256 verified by the tiny Web Installer)
 Write-Host "[4/7] Packaging AliveWall-App.zip (downloaded by the tiny Web Installer)..."
@@ -225,7 +234,7 @@ if (Test-Path $manifest) {
         }
     }
 }
-$existingEntries.Add("$Version | $deltaSha256 | AliveWall-Update.zip | $DeltaDownloadUrl | $Notes (Smart Delta Update — $deltaMb MB)")
+$existingEntries.Add("$Version | $deltaSha256 | AliveWall-Update.zip | $DeltaDownloadUrl | $Notes (Smart Delta Update — $deltaMb MB) [minBase=$minBaseVersion]")
 $existingEntries.Add("$Version | $setupSha256 | AliveWall-Setup.exe | $DownloadUrl | $Notes (Tiny Fluent Web Installer — $setupKb KB)")
 $existingEntries.Add("$Version | $appZipSha256 | AliveWall-App.zip | $AppZipDownloadUrl | $Notes (Complete App Package — $appZipMb MB)")
 $existingEntries.Add("$Version | $appExeSha256 | AliveWall.exe | $DownloadUrl | $Notes (Installed App Binary)")

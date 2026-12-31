@@ -42,7 +42,7 @@ namespace AliveWall.WebSetup
 
     internal static class WebInstallEngine
     {
-        public const string DefaultVersion = "1.0.12";
+        public const string DefaultVersion = "1.0.13";
         public const string RepositoryUrl = "https://github.com/Alive-tech-group/AliveWalls";
         public const string TelegramUrl = "https://t.me/mas_7er";
         public const string ReleasesManifestRawUrl = "https://raw.githubusercontent.com/Alive-tech-group/AliveWalls/main/releases.txt";

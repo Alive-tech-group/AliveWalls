@@ -198,11 +198,12 @@ public partial class SettingsPage : UserControl
                 UpdateProgressText.Text = dl.Message;
                 if (dl.VerificationFailed)
                 {
-                    System.Windows.MessageBox.Show(
+                    FluentDialog.Alert(
+                        _mainWindow,
+                        "Security Warning — SHA-256 Mismatch",
                         dl.Message,
-                        "AliveWall Security Warning — SHA-256 Mismatch",
-                        System.Windows.MessageBoxButton.OK,
-                        System.Windows.MessageBoxImage.Warning);
+                        okText: "Close",
+                        tone: FluentDialogTone.Warning);
                     _mainWindow.ShowToast("Installation blocked", "Downloaded file failed strict SHA-256 verification.", SymbolRegular.ShieldError24);
                 }
                 else

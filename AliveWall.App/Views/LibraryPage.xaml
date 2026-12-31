@@ -8,19 +8,10 @@
             <!-- Balanced Page Header -->
             <DockPanel Margin="0,0,0,16">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:TextBox x:Name="SearchBox" Width="264" Height="36"
+                    <ui:TextBox x:Name="SearchBox" Width="276" Height="36"
                                 PlaceholderText="Search wallpapers... (Ctrl+F or Ctrl+K)"
                                 Icon="{ui:SymbolIcon Search20}" Margin="0,0,8,0"
                                 TextChanged="SearchBox_TextChanged" />
-                    <ui:Button x:Name="SelectModeBtn" Appearance="Secondary" Height="36" Padding="11,0"
-                               BorderThickness="0" BorderBrush="Transparent" CornerRadius="7" Margin="0,0,8,0"
-                               ToolTip="Select multiple wallpapers to publish to Discover, categorize, or delete (or Ctrl+Click any card)"
-                               Click="SelectModeBtn_Click">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:SymbolIcon Symbol="SelectAllOn20" FontSize="15" Margin="0,0,6,0" />
-                            <TextBlock x:Name="SelectModeBtnText" Text="Select" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </ui:Button>
                     <ui:Button x:Name="ShuffleBtn" Appearance="Secondary" Width="36" Height="36" Padding="0"
                                BorderThickness="0" BorderBrush="Transparent" CornerRadius="7"
                                ToolTip="Apply a random wallpaper" Click="ShuffleBtn_Click">

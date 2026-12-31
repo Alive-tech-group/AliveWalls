@@ -563,13 +563,15 @@ public partial class DiscoverPage
 
     private async Task ConfirmAndDeleteMyUploadAsync(DiscoverWallpaperEntry entry)
     {
-        var confirm = System.Windows.MessageBox.Show(
-            $"Delete \"{entry.Title}\" from AliveWall Discover?\n\nThis removes it from Discover for everyone.",
+        bool confirmed = Helpers.FluentDialog.Confirm(
+            _mainWindow,
             "Delete Published Wallpaper",
-            System.Windows.MessageBoxButton.YesNo,
-            System.Windows.MessageBoxImage.Warning);
+            $"Delete \"{entry.Title}\" from AliveWall Discover?\n\nThis removes it from Discover for everyone.",
+            confirmText: "Delete",
+            cancelText: "Cancel",
+            tone: Helpers.FluentDialogTone.Danger);
 
-        if (confirm != System.Windows.MessageBoxResult.Yes) return;
+        if (!confirmed) return;
 
         try
         {

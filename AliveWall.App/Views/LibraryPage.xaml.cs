@@ -49,6 +49,14 @@ public partial class LibraryPage : UserControl
             UpdateHeroClip();
             UpdateCategoryScrollVisuals();
         };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _isSelectionMode)
+            {
+                SetSelectionMode(false);
+                e.Handled = true;
+            }
+        };
 
         RebuildCategoryPills();
         _initialized = true;
@@ -1002,6 +1010,18 @@ public partial class LibraryPage : UserControl
             menu.Items.Add(cust);
         }
 
+        var selectMi = new System.Windows.Controls.MenuItem
+        {
+            Header = _isSelectionMode && _selectedIds.Contains(item.Id) ? "Deselect" : "Select"
+        };
+        selectMi.Click += (_, _) =>
+        {
+            if (!_isSelectionMode)
+                SetSelectionMode(true);
+            ToggleCardSelected(item.Id);
+        };
+        menu.Items.Add(selectMi);
+
         bool isFav = _services.Library.IsFavorite(item.Id);
         var favMi = new System.Windows.Controls.MenuItem { Header = isFav ? "Remove from Favorites" : "Add to Favorites" };
         favMi.Click += (_, _) =>
@@ -1073,7 +1093,14 @@ public partial class LibraryPage : UserControl
             var del = new System.Windows.Controls.MenuItem { Header = "Delete Wallpaper" };
             del.Click += async (_, _) =>
             {
-                if (System.Windows.MessageBox.Show($"Delete \"{item.Title}\" from your library?", "Confirm Delete", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) == System.Windows.MessageBoxResult.Yes)
+                bool ok = FluentDialog.Confirm(
+                    _mainWindow,
+                    "Delete Wallpaper",
+                    $"Remove \"{item.Title}\" from your library?\n\nThis deletes the local wallpaper files from your library folder.",
+                    confirmText: "Delete",
+                    cancelText: "Cancel",
+                    tone: FluentDialogTone.Danger);
+                if (ok)
                 {
                     foreach (var h in _services.Engine.ActiveHosts.Values.Where(x => x.Wallpaper.Id == item.Id).ToList())
                         await _services.Engine.CloseWallpaperOnMonitorAsync(h.MonitorDeviceId);
@@ -1108,9 +1135,6 @@ public partial class LibraryPage : UserControl
         }
     }
 
-    private void SelectModeBtn_Click(object sender, RoutedEventArgs e) =>
-        SetSelectionMode(!_isSelectionMode);
-
     private void ExitSelectMode_Click(object sender, RoutedEventArgs e) =>
         SetSelectionMode(false);
 
@@ -1118,10 +1142,6 @@ public partial class LibraryPage : UserControl
     {
         _isSelectionMode = enabled;
         if (!enabled) _selectedIds.Clear();
-
-        SelectModeBtn.Appearance = enabled ? ControlAppearance.Primary : ControlAppearance.Secondary;
-        SelectModeBtnText.Text = enabled ? "Selecting" : "Select";
-        SelectModeBtnText.Foreground = enabled ? Brushes.White : (Brush)FindResource("TextFillColorPrimaryBrush");
 
         foreach (var (id, r) in _cardRefs)
         {
@@ -1295,11 +1315,14 @@ public partial class LibraryPage : UserControl
             return;
         }
 
-        if (System.Windows.MessageBox.Show(
-                $"Delete {deletable.Count} imported wallpaper(s) from your library?",
-                "Confirm Batch Delete",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes)
+        bool confirmed = FluentDialog.Confirm(
+            _mainWindow,
+            "Delete Selected Wallpapers",
+            $"Delete {deletable.Count} imported wallpaper{(deletable.Count == 1 ? "" : "s")} from your library?\n\nBuilt-in wallpapers are preserved automatically.",
+            confirmText: $"Delete ({deletable.Count})",
+            cancelText: "Cancel",
+            tone: FluentDialogTone.Danger);
+        if (!confirmed)
             return;
 
         foreach (var item in deletable)

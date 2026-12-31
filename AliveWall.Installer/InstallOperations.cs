@@ -20,7 +20,7 @@ public sealed record ProgressUpdate(double Percent, string Title, string Detail)
 /// </summary>
 public static class InstallOperations
 {
-    public const string AppVersion = "1.0.12";
+    public const string AppVersion = "1.0.13";
     private const string PayloadSuffix = "AliveWallPayload.zip";
 
     public static string DefaultInstallDirectory =>

@@ -19,9 +19,12 @@ public partial class LibraryPage : UserControl
     private readonly MainWindow _mainWindow;
     private string _activeCategory = "all"; // "all", "favorites", or category name
     private bool _initialized;
+    private bool _isSelectionMode;
+    private readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<WallpaperItem> _lastVisibleItems = [];
     private DispatcherTimer? _hoverTimer;
     private readonly List<Wpf.Ui.Controls.Button> _categoryButtons = [];
-    private readonly Dictionary<string, (Border Card, Grid Root, Border ActiveBadge, Border FavBadge, Border FavBtn, bool IsActive)> _cardRefs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Border Card, Grid Root, Border ActiveBadge, Border FavBadge, Border FavBtn, bool IsActive, Border SelectBadge, SymbolIcon SelectCheckIcon)> _cardRefs = new(StringComparer.OrdinalIgnoreCase);
 
     public LibraryPage(AppServices services, MainWindow mainWindow)
     {
@@ -264,7 +267,7 @@ public partial class LibraryPage : UserControl
             entry.Card.Padding = new Thickness(inset);
             UpdateCardClip(entry.Root, nowActive);
             entry.ActiveBadge.Visibility = nowActive ? Visibility.Visible : Visibility.Collapsed;
-            _cardRefs[id] = (entry.Card, entry.Root, entry.ActiveBadge, entry.FavBadge, entry.FavBtn, nowActive);
+            _cardRefs[id] = (entry.Card, entry.Root, entry.ActiveBadge, entry.FavBadge, entry.FavBtn, nowActive, entry.SelectBadge, entry.SelectCheckIcon);
         }
     }
 
@@ -442,12 +445,16 @@ public partial class LibraryPage : UserControl
         };
         SubtitleText.Text = $"{items.Count} wallpaper{(items.Count == 1 ? "" : "s")} • {catSuffix} • Hover for animated preview, click to apply";
 
+        _lastVisibleItems.Clear();
+        _lastVisibleItems.AddRange(items);
+
         for (int i = 0; i < items.Count; i++)
         {
             var card = BuildCard(items[i]);
             CardsPanel.Children.Add(card);
             if (animate) MotionHelper.AnimateCardStagger(card, i);
         }
+        UpdateSelectionBar();
 
         if (items.Count == 0)
         {
@@ -624,17 +631,46 @@ public partial class LibraryPage : UserControl
             }
         });
 
-        // Top-left minimal borderless glass Format + Category pill
-        root.Children.Add(new Border
+        // Top-left: Selection checkbox badge (visible in Multi-Select mode) + minimal Format/Category pill
+        var topLeftStack = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(10, 10, 0, 0),
+            IsHitTestVisible = false
+        };
+
+        bool isSelected = _selectedIds.Contains(item.Id);
+        var selectCheckIcon = new SymbolIcon
+        {
+            Symbol = SymbolRegular.Checkmark16,
+            FontSize = 12,
+            Foreground = Brushes.White,
+            Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var selectBadge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(0, 0, 6, 0),
+            BorderThickness = new Thickness(1.5),
+            Visibility = _isSelectionMode ? Visibility.Visible : Visibility.Collapsed,
+            Child = selectCheckIcon
+        };
+        ApplySelectBadgeVisual(selectBadge, selectCheckIcon, isSelected);
+        topLeftStack.Children.Add(selectBadge);
+
+        topLeftStack.Children.Add(new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(178, 10, 14, 26)),
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(8, 3, 8, 3),
-            Margin = new Thickness(10, 10, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new System.Windows.Controls.TextBlock
             {
                 Text = $"{item.TypeBadge} • {item.Category}",
@@ -643,6 +679,7 @@ public partial class LibraryPage : UserControl
                 Foreground = Brushes.White
             }
         });
+        root.Children.Add(topLeftStack);
 
         // Top-right Favorite, Active & Capturing pills
         bool isFav = _services.Library.IsFavorite(item.Id);
@@ -799,11 +836,26 @@ public partial class LibraryPage : UserControl
 
         card.Child = root;
         card.ContextMenu = BuildContextMenu(item);
-        _cardRefs[item.Id] = (card, root, activeBadge, favBadge, favPill, isActive);
+        _cardRefs[item.Id] = (card, root, activeBadge, favBadge, favPill, isActive, selectBadge, selectCheckIcon);
+        if (_isSelectionMode && isSelected)
+        {
+            card.SetResourceReference(Border.BorderBrushProperty, "SystemAccentColorSecondaryBrush");
+            card.BorderThickness = new Thickness(2);
+        }
+
         card.MouseLeftButtonUp += async (_, ev) =>
         {
             if (ev.OriginalSource is DependencyObject dep && IsInsideButton(dep, card))
                 return;
+
+            // Ctrl+Click automatically enters Multi-Select mode; clicking in Selection Mode toggles selection
+            if (_isSelectionMode || (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                if (!_isSelectionMode) SetSelectionMode(true);
+                ToggleCardSelected(item.Id);
+                return;
+            }
+
             await _services.Engine.ApplyWallpaperAsync(item, null);
             _mainWindow.ShowToast("Wallpaper applied", $"\"{item.Title}\" is now active on your desktop.");
         };
@@ -1054,6 +1106,211 @@ public partial class LibraryPage : UserControl
                 _mainWindow.ShowToast("Export failed", ex.Message, SymbolRegular.ErrorCircle24);
             }
         }
+    }
+
+    private void SelectModeBtn_Click(object sender, RoutedEventArgs e) =>
+        SetSelectionMode(!_isSelectionMode);
+
+    private void ExitSelectMode_Click(object sender, RoutedEventArgs e) =>
+        SetSelectionMode(false);
+
+    private void SetSelectionMode(bool enabled)
+    {
+        _isSelectionMode = enabled;
+        if (!enabled) _selectedIds.Clear();
+
+        SelectModeBtn.Appearance = enabled ? ControlAppearance.Primary : ControlAppearance.Secondary;
+        SelectModeBtnText.Text = enabled ? "Selecting" : "Select";
+        SelectModeBtnText.Foreground = enabled ? Brushes.White : (Brush)FindResource("TextFillColorPrimaryBrush");
+
+        foreach (var (id, r) in _cardRefs)
+        {
+            bool sel = enabled && _selectedIds.Contains(id);
+            r.SelectBadge.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            ApplySelectBadgeVisual(r.SelectBadge, r.SelectCheckIcon, sel);
+            ApplyCardBorderVisual(r.Card, r.IsActive, sel);
+        }
+
+        UpdateSelectionBar();
+    }
+
+    private void ToggleCardSelected(string wallpaperId)
+    {
+        if (!_selectedIds.Add(wallpaperId))
+            _selectedIds.Remove(wallpaperId);
+
+        if (_cardRefs.TryGetValue(wallpaperId, out var r))
+        {
+            bool sel = _selectedIds.Contains(wallpaperId);
+            ApplySelectBadgeVisual(r.SelectBadge, r.SelectCheckIcon, sel);
+            ApplyCardBorderVisual(r.Card, r.IsActive, sel);
+        }
+
+        UpdateSelectionBar();
+    }
+
+    private void ApplySelectBadgeVisual(Border badge, SymbolIcon checkIcon, bool selected)
+    {
+        if (selected)
+        {
+            badge.SetResourceReference(Border.BackgroundProperty, "SystemAccentColorSecondaryBrush");
+            badge.SetResourceReference(Border.BorderBrushProperty, "SystemAccentColorSecondaryBrush");
+            checkIcon.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            badge.Background = new SolidColorBrush(Color.FromArgb(170, 12, 16, 28));
+            badge.BorderBrush = new SolidColorBrush(Color.FromArgb(180, 226, 232, 240));
+            checkIcon.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ApplyCardBorderVisual(Border card, bool isActive, bool isSelected)
+    {
+        if (isSelected || isActive)
+        {
+            card.SetResourceReference(Border.BorderBrushProperty, "SystemAccentColorSecondaryBrush");
+            card.BorderThickness = new Thickness(isSelected ? 2 : 1.5);
+        }
+        else
+        {
+            card.BorderBrush = Brushes.Transparent;
+            card.BorderThickness = new Thickness(0);
+        }
+    }
+
+    private void UpdateSelectionBar()
+    {
+        if (SelectionBar is null) return;
+        SelectionBar.Visibility = _isSelectionMode ? Visibility.Visible : Visibility.Collapsed;
+        int count = _selectedIds.Count;
+        SelectionCountText.Text = $"{count} selected";
+        BatchPublishBtn.IsEnabled = count > 0;
+        BatchPublishBtnText.Text = count > 0 ? $"Publish to Discover ({count})" : "Publish to Discover";
+    }
+
+    private void SelectAllVisible_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var item in _lastVisibleItems)
+            _selectedIds.Add(item.Id);
+
+        foreach (var (id, r) in _cardRefs)
+        {
+            bool sel = _selectedIds.Contains(id);
+            ApplySelectBadgeVisual(r.SelectBadge, r.SelectCheckIcon, sel);
+            ApplyCardBorderVisual(r.Card, r.IsActive, sel);
+        }
+        UpdateSelectionBar();
+    }
+
+    private void ClearSelection_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedIds.Clear();
+        foreach (var (_, r) in _cardRefs)
+        {
+            ApplySelectBadgeVisual(r.SelectBadge, r.SelectCheckIcon, false);
+            ApplyCardBorderVisual(r.Card, r.IsActive, false);
+        }
+        UpdateSelectionBar();
+    }
+
+    private List<WallpaperItem> GetSelectedWallpaperItems() =>
+        _services.Library.Items.Where(w => _selectedIds.Contains(w.Id)).ToList();
+
+    private void BatchPublishSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var items = GetSelectedWallpaperItems()
+            .Where(w => w.Type != WallpaperType.Application && w.Type != WallpaperType.WebUrl)
+            .ToList();
+        if (items.Count == 0)
+        {
+            _mainWindow.ShowToast("Nothing shareable selected", "Select at least one web, video, GIF, or photo wallpaper.", SymbolRegular.Warning24);
+            return;
+        }
+        SetSelectionMode(false);
+        _mainWindow.OpenDiscoverBatchUpload(items);
+    }
+
+    private void BatchCategorySelected_Click(object sender, RoutedEventArgs e)
+    {
+        var items = GetSelectedWallpaperItems();
+        if (items.Count == 0) return;
+
+        var win = new FluentWindow
+        {
+            Title = $"Move {items.Count} Wallpapers to Category",
+            Width = 390,
+            Height = 200,
+            Owner = _mainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            ExtendsContentIntoTitleBar = true,
+            WindowBackdropType = _services.Settings.Current.Backdrop switch
+            {
+                AppBackdropMode.Mica => WindowBackdropType.Mica,
+                AppBackdropMode.Acrylic => WindowBackdropType.Acrylic,
+                _ => WindowBackdropType.Tabbed
+            }
+        };
+
+        var combo = new ComboBox { IsEditable = true, Margin = new Thickness(0, 10, 0, 14) };
+        foreach (var c in _services.Library.GetAllCategories()) combo.Items.Add(c);
+        combo.SelectedIndex = 0;
+
+        var okBtn = new Wpf.Ui.Controls.Button { Appearance = ControlAppearance.Primary, Foreground = Brushes.White, Content = "Apply", Padding = new Thickness(16, 6, 16, 6), CornerRadius = new CornerRadius(6) };
+        var cancelBtn = new Wpf.Ui.Controls.Button { Appearance = ControlAppearance.Secondary, Content = "Cancel", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(6) };
+
+        okBtn.Click += (_, _) =>
+        {
+            var cat = combo.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(cat))
+            {
+                foreach (var it in items)
+                    _services.Library.SetCategory(it, cat);
+                _mainWindow.ShowToast("Category updated", $"Moved {items.Count} wallpaper(s) to {cat}.", SymbolRegular.Tag24);
+                SetSelectionMode(false);
+                win.Close();
+            }
+        };
+        cancelBtn.Click += (_, _) => win.Close();
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btnRow.Children.Add(cancelBtn);
+        btnRow.Children.Add(okBtn);
+
+        var body = new StackPanel { Margin = new Thickness(20, 38, 20, 16) };
+        body.Children.Add(new System.Windows.Controls.TextBlock { Text = $"Choose collection for {items.Count} selected wallpapers:", FontSize = 13, FontWeight = FontWeights.SemiBold });
+        body.Children.Add(combo);
+        body.Children.Add(btnRow);
+        win.Content = body;
+        win.ShowDialog();
+    }
+
+    private async void BatchDeleteSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var deletable = GetSelectedWallpaperItems().Where(w => !w.IsBuiltIn).ToList();
+        if (deletable.Count == 0)
+        {
+            _mainWindow.ShowToast("Protected built-ins", "Built-in wallpapers cannot be deleted; select imported wallpapers to delete.", SymbolRegular.Info24);
+            return;
+        }
+
+        if (System.Windows.MessageBox.Show(
+                $"Delete {deletable.Count} imported wallpaper(s) from your library?",
+                "Confirm Batch Delete",
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes)
+            return;
+
+        foreach (var item in deletable)
+        {
+            foreach (var h in _services.Engine.ActiveHosts.Values.Where(x => x.Wallpaper.Id == item.Id).ToList())
+                await _services.Engine.CloseWallpaperOnMonitorAsync(h.MonitorDeviceId);
+            _services.Library.Delete(item);
+        }
+
+        SetSelectionMode(false);
+        _mainWindow.ShowToast("Deleted", $"Removed {deletable.Count} wallpaper(s) from library.", SymbolRegular.Delete24);
     }
 
     private void PromptCustomCategory(WallpaperItem item)

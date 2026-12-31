@@ -8,10 +8,19 @@
             <!-- Balanced Page Header -->
             <DockPanel Margin="0,0,0,16">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:TextBox x:Name="SearchBox" Width="276" Height="36"
+                    <ui:TextBox x:Name="SearchBox" Width="264" Height="36"
                                 PlaceholderText="Search wallpapers... (Ctrl+F or Ctrl+K)"
                                 Icon="{ui:SymbolIcon Search20}" Margin="0,0,8,0"
                                 TextChanged="SearchBox_TextChanged" />
+                    <ui:Button x:Name="SelectModeBtn" Appearance="Secondary" Height="36" Padding="11,0"
+                               BorderThickness="0" BorderBrush="Transparent" CornerRadius="7" Margin="0,0,8,0"
+                               ToolTip="Select multiple wallpapers to publish to Discover, categorize, or delete (or Ctrl+Click any card)"
+                               Click="SelectModeBtn_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="SelectAllOn20" FontSize="15" Margin="0,0,6,0" />
+                            <TextBlock x:Name="SelectModeBtnText" Text="Select" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                     <ui:Button x:Name="ShuffleBtn" Appearance="Secondary" Width="36" Height="36" Padding="0"
                                BorderThickness="0" BorderBrush="Transparent" CornerRadius="7"
                                ToolTip="Apply a random wallpaper" Click="ShuffleBtn_Click">
@@ -161,6 +170,38 @@
                     </ComboBox>
                 </StackPanel>
             </Grid>
+
+            <!-- Batch Selection Action Bar (visible in Multi-Select mode) -->
+            <Border x:Name="SelectionBar" Visibility="Collapsed" CornerRadius="9" Padding="12,8" Margin="0,0,0,16"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource SystemAccentColorSecondaryBrush}" BorderThickness="1">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button x:Name="BatchPublishBtn" Appearance="Primary" Foreground="White" CornerRadius="6"
+                                   Padding="14,6" Margin="0,0,8,0" Click="BatchPublishSelected_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:SymbolIcon Symbol="CloudArrowUp24" FontSize="15" Foreground="White" Margin="0,0,6,0" />
+                                <TextBlock x:Name="BatchPublishBtnText" Text="Publish to Discover" Foreground="White" FontWeight="SemiBold" FontSize="12.5" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button Appearance="Secondary" CornerRadius="6" Padding="11,6" Margin="0,0,8,0"
+                                   Content="Set Category..." Click="BatchCategorySelected_Click" />
+                        <ui:Button Appearance="Secondary" CornerRadius="6" Padding="11,6" Margin="0,0,8,0"
+                                   Content="Delete" Click="BatchDeleteSelected_Click" />
+                        <ui:Button Appearance="Transparent" CornerRadius="6" Padding="10,6"
+                                   Content="Done" Click="ExitSelectMode_Click" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="SelectionCountText" Text="0 selected" FontSize="13" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Margin="2,0,12,0" />
+                        <ui:Button Appearance="Secondary" CornerRadius="6" Padding="10,4" Margin="0,0,6,0"
+                                   Content="Select All" FontSize="12" Click="SelectAllVisible_Click" />
+                        <ui:Button Appearance="Transparent" CornerRadius="6" Padding="10,4"
+                                   Content="Clear" FontSize="12" Click="ClearSelection_Click" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <!-- Dynamic Full-Width Responsive Cinema Card Grid -->
             <helpers:AnimatedResponsiveGridPanel x:Name="CardsPanel" MinItemWidth="250" MaxItemWidth="360"

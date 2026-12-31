@@ -719,4 +719,68 @@ public class CoreTests
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
     }
+
+    [Fact]
+    public async Task WallpaperImporterService_ImportsMegaZipWithNestedZipsWallpaperEngineAndMedia()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), "AliveWall-MegaZip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var settings = new SettingsService(Path.Combine(tmpDir, "AppData"));
+            var lib = new WallpaperLibraryService(settings);
+            var mpv = new MpvBootstrapper(settings);
+            var importer = new WallpaperImporterService(settings, lib, mpv);
+
+            // Create two nested .zip wallpapers (one standard HTML, one with LivelyInfo.json)
+            var innerZip1 = Path.Combine(tmpDir, "Neon_Grid.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(innerZip1, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using var w = new StreamWriter(z.CreateEntry("index.html").Open());
+                w.Write("<html><body>Neon Grid</body></html>");
+            }
+
+            var innerZip2 = Path.Combine(tmpDir, "Starfield_Pack.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(innerZip2, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry("LivelyInfo.json").Open()))
+                    w.Write("""{"Title":"Starfield Custom","Type":1,"FileName":"index.html"}""");
+                using (var w = new StreamWriter(z.CreateEntry("index.html").Open()))
+                    w.Write("<html><body>Stars</body></html>");
+            }
+
+            // Create a single Mega-ZIP containing:
+            //  - 2 nested .zip files
+            //  - 1 Wallpaper Engine folder (project.json + index.html)
+            //  - 1 loose image (.png)
+            var megaZip = Path.Combine(tmpDir, "All_Migrated_Pack.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(megaZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, innerZip1, "nested/Neon_Grid.zip");
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, innerZip2, "nested/Starfield_Pack.zip");
+
+                using (var w = new StreamWriter(z.CreateEntry("we_scene/project.json").Open()))
+                    w.Write("""{"title":"WE Ocean Wave","type":"web","file":"scene.html","description":"From Wallpaper Engine"}""");
+                using (var w = new StreamWriter(z.CreateEntry("we_scene/scene.html").Open()))
+                    w.Write("<html><body>Ocean</body></html>");
+
+                // Valid tiny 1x1 PNG
+                var pngEntry = z.CreateEntry("loose/Sunset_Peak.png").Open();
+                using (var bmp = new System.Drawing.Bitmap(4, 4))
+                    bmp.Save(pngEntry, System.Drawing.Imaging.ImageFormat.Png);
+                pngEntry.Dispose();
+            }
+
+            var imported = await importer.ImportManyAsync([megaZip]);
+            Assert.Equal(4, imported.Count);
+            Assert.Contains(imported, i => i.Title.Contains("Neon Grid", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(imported, i => i.Title == "Starfield Custom");
+            Assert.Contains(imported, i => i.Title == "WE Ocean Wave");
+            Assert.Contains(imported, i => i.Title.Contains("Sunset Peak", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
+    }
 }

@@ -21,6 +21,15 @@
                             <TextBlock x:Name="ProfileBtnText" Text="Sign in with Google" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </ui:Button>
+                    <ui:Button x:Name="BatchUploadBtn" Appearance="Secondary" Height="36"
+                               CornerRadius="7" Padding="12,0" Margin="0,0,8,0"
+                               ToolTip="Upload multiple wallpapers at once to Discover"
+                               Click="BatchUpload_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="DocumentMultiple24" FontSize="15" Margin="0,0,6,0" />
+                            <TextBlock Text="Batch Upload" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                     <ui:Button x:Name="SubmitBtn" Appearance="Primary" Foreground="White" Height="36"
                                CornerRadius="7" Padding="15,0" Margin="0,0,8,0"
                                ToolTip="Upload and share a wallpaper directly from AliveWall"

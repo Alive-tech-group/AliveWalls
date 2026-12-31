@@ -28,13 +28,19 @@ public partial class DiscoverPage : UserControl
     private IReadOnlyList<DiscoverWallpaperEntry> _allEntries = [];
     private string _activeFilter = "all";
     private WallpaperItem? _pendingShareItem;
+    private IReadOnlyList<WallpaperItem>? _pendingBatchShareItems;
 
-    public DiscoverPage(AppServices services, MainWindow mainWindow, WallpaperItem? initialShareItem = null)
+    public DiscoverPage(
+        AppServices services,
+        MainWindow mainWindow,
+        WallpaperItem? initialShareItem = null,
+        IReadOnlyList<WallpaperItem>? initialBatchShareItems = null)
     {
         InitializeComponent();
         _services = services;
         _mainWindow = mainWindow;
         _pendingShareItem = initialShareItem;
+        _pendingBatchShareItems = initialBatchShareItems;
 
         BuildFilterPills();
 
@@ -71,7 +77,12 @@ public partial class DiscoverPage : UserControl
                 _ = LoadCatalogAsync(silent: false);
             }
 
-            if (_pendingShareItem is { } shareItem)
+            if (_pendingBatchShareItems is { Count: > 0 } batchItems)
+            {
+                _pendingBatchShareItems = null;
+                Dispatcher.InvokeAsync(() => ShowBatchUploadDialog(batchItems), DispatcherPriority.Background);
+            }
+            else if (_pendingShareItem is { } shareItem)
             {
                 _pendingShareItem = null;
                 Dispatcher.InvokeAsync(() => ShowDirectUploadDialog(shareItem), DispatcherPriority.Background);
@@ -142,6 +153,9 @@ public partial class DiscoverPage : UserControl
 
     private void SubmitWallpaper_Click(object sender, RoutedEventArgs e) =>
         ShowDirectUploadDialog();
+
+    private void BatchUpload_Click(object sender, RoutedEventArgs e) =>
+        ShowBatchUploadDialog(null);
 
     private async Task LoadCatalogAsync(bool silent)
     {

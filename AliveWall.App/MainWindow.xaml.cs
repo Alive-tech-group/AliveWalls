@@ -123,6 +123,21 @@ public partial class MainWindow : FluentWindow
         _customizeWindow = null;
     }
 
+    public void OpenDiscoverBatchUpload(IReadOnlyList<WallpaperItem> items)
+    {
+        _currentRoute = "discover";
+        foreach (var (key, btn) in _navButtons)
+        {
+            bool selected = string.Equals(key, "discover", StringComparison.OrdinalIgnoreCase);
+            btn.Appearance = selected ? ControlAppearance.Secondary : ControlAppearance.Transparent;
+        }
+
+        var nextPage = new DiscoverPage(_services, this, initialShareItem: null, initialBatchShareItems: items);
+        PageHost.Content = nextPage;
+        MotionHelper.AnimatePageEnter(nextPage);
+        Dispatcher.InvokeAsync(() => MoveNavPillTo("discover", instant: false), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     public void Navigate(string route, WallpaperItem? contextItem = null)
     {
         try
@@ -503,19 +518,36 @@ public partial class MainWindow : FluentWindow
             ? addPage.GetSelectedCategory()
             : null;
 
-        WallpaperItem? last = null;
-        foreach (var file in files.Where(File.Exists))
+        try
         {
-            try { last = await _services.Importer.ImportFileAsync(file, asDepthPhoto: false, customTitle: null, category: chosenCategory); }
-            catch (Exception ex) { ShowToast("Import failed", ex.Message, SymbolRegular.ErrorCircle24); }
-        }
+            var validPaths = files.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+            if (validPaths.Length == 0) return;
 
-        if (last is not null)
-        {
-            _services.PreviewCapture.EnqueueCapture(last, force: false);
-            await _services.Engine.ApplyWallpaperAsync(last, null);
-            ShowToast("Wallpaper applied", $"\"{last.Title}\" ({last.Category}) is now active.");
+            var imported = await _services.Importer.ImportManyAsync(validPaths, chosenCategory);
+            if (imported.Count == 0)
+            {
+                ShowToast("Nothing imported", "No supported wallpapers found in the dropped files or folders.", SymbolRegular.Warning24);
+                return;
+            }
+
+            foreach (var item in imported)
+                _services.PreviewCapture.EnqueueCapture(item, force: false);
+
+            if (imported.Count == 1)
+            {
+                var one = imported[0];
+                await _services.Engine.ApplyWallpaperAsync(one, null);
+                ShowToast("Wallpaper applied", $"\"{one.Title}\" ({one.Category}) is now active.");
+            }
+            else
+            {
+                ShowToast("Batch import complete", $"Imported {imported.Count} wallpapers into your library!", SymbolRegular.CheckmarkCircle24);
+            }
             Navigate("library");
+        }
+        catch (Exception ex)
+        {
+            ShowToast("Import failed", ex.Message, SymbolRegular.ErrorCircle24);
         }
     }
 

@@ -58,19 +58,61 @@ public partial class AddWallpaperPage : UserControl
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Import Wallpaper",
-            Filter = "All Supported|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.wmv;*.m4v;*.gif;*.webp;*.png;*.jpg;*.jpeg;*.bmp;*.html;*.htm;*.zip;*.exe|Videos|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.wmv;*.m4v|Images & GIFs|*.gif;*.webp;*.png;*.jpg;*.jpeg;*.bmp|Web & Packages|*.html;*.htm;*.zip|Applications|*.exe"
+            Title = "Import Wallpapers (Select one or multiple files / Mega-ZIP packs)",
+            Multiselect = true,
+            Filter = "All Supported|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.wmv;*.m4v;*.gif;*.webp;*.png;*.jpg;*.jpeg;*.bmp;*.html;*.htm;*.zip;*.exe|ZIP Packs|*.zip|Videos|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.wmv;*.m4v|Images & GIFs|*.gif;*.webp;*.png;*.jpg;*.jpeg;*.bmp|Web & HTML|*.html;*.htm|Applications|*.exe"
         };
-        if (dlg.ShowDialog() != true) return;
+        if (dlg.ShowDialog() != true || dlg.FileNames.Length == 0) return;
 
+        await ImportPathsBatchAsync(dlg.FileNames);
+    }
+
+    private async void BrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Choose a wallpaper folder or library pack (Lively, Wallpaper Engine, or media folder)",
+            UseDescriptionForTitle = true
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath))
+            return;
+
+        await ImportPathsBatchAsync([dlg.SelectedPath]);
+    }
+
+    private async Task ImportPathsBatchAsync(IReadOnlyList<string> paths)
+    {
         try
         {
-            StatusText.Text = "Importing wallpaper...";
+            StatusText.Text = "Scanning & importing wallpapers...";
             var chosenCategory = GetSelectedCategory();
-            var item = await _services.Importer.ImportFileAsync(dlg.FileName, asDepthPhoto: false, customTitle: null, category: chosenCategory);
-            _services.PreviewCapture.EnqueueCapture(item, force: false);
-            await _services.Engine.ApplyWallpaperAsync(item, null);
-            _mainWindow.ShowToast("Imported & applied", $"\"{item.Title}\" added to {item.Category}.");
+            var progress = new Progress<AliveWall.Core.Services.BatchImportProgress>(p =>
+            {
+                StatusText.Text = $"Imported {p.ImportedCount}: {p.CurrentLabel}...";
+            });
+
+            var imported = await _services.Importer.ImportManyAsync(paths, chosenCategory, progress);
+            if (imported.Count == 0)
+            {
+                StatusText.Text = "No supported wallpapers were found in the selected files or archive.";
+                _mainWindow.ShowToast("Nothing imported", "No supported wallpapers found inside the selected files.", SymbolRegular.Warning24);
+                return;
+            }
+
+            foreach (var item in imported)
+                _services.PreviewCapture.EnqueueCapture(item, force: false);
+
+            if (imported.Count == 1)
+            {
+                var one = imported[0];
+                await _services.Engine.ApplyWallpaperAsync(one, null);
+                _mainWindow.ShowToast("Imported & applied", $"\"{one.Title}\" added to {one.Category}.");
+            }
+            else
+            {
+                _mainWindow.ShowToast("Batch import complete", $"Imported {imported.Count} wallpapers into your library!", SymbolRegular.CheckmarkCircle24);
+            }
+
             _mainWindow.Navigate("library");
         }
         catch (Exception ex)

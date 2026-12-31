@@ -47,8 +47,22 @@ data class DiscoverWallpaperEntry(
     val tags: List<String> = emptyList(),
     val isCommunity: Boolean = false,
     val authorUid: String = "",
+    val authorPhotoUrl: String = "",
+    val authorSocialUrl: String = "",
+    val authorSocialLabel: String = "",
+    val isVerifiedCreator: Boolean = false,
     val sourcePageUrl: String? = null,
     val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class DiscoverCreatorProfile(
+    val uid: String = "",
+    val displayName: String = "",
+    val handle: String = "",
+    val bio: String = "",
+    val photoUrl: String = "",
+    val socialLabel: String = "",
+    val socialUrl: String = ""
 )
 
 data class DiscoverGoogleAccount(
@@ -57,7 +71,8 @@ data class DiscoverGoogleAccount(
     val displayName: String = "",
     val email: String = "",
     val photoUrl: String = "",
-    val isAdminModerator: Boolean = false
+    val isAdminModerator: Boolean = false,
+    val profile: DiscoverCreatorProfile? = null
 )
 
 private data class GoogleCreatorSession(
@@ -67,7 +82,8 @@ private data class GoogleCreatorSession(
     val expiresAtMs: Long,
     val displayName: String,
     val email: String,
-    val photoUrl: String
+    val photoUrl: String,
+    val profile: DiscoverCreatorProfile? = null
 )
 
 data class DiscoverCatalogResult(
@@ -123,9 +139,33 @@ class DiscoverService(private val context: Context) {
         const val FIREBASE_PROJECT_ID = "alivewall-discover"
         const val FIREBASE_WEB_API_KEY = "AIzaSyAQSFrDz1RkrBRpv4tZLlGP_3Ew0Jg8Sg4"
         const val FIRESTORE_COLLECTION = "discover_wallpapers"
+        const val CREATOR_PROFILES_COLLECTION = "creator_profiles"
         const val ANONYMOUS_UPLOAD_ENDPOINT = "https://catbox.moe/user/api.php"
         const val GOOGLE_AUTH_BRIDGE_URL = "https://alivewall-discover.web.app/auth.html"
         private const val ADMIN_EMAIL = "eng.anas.rabie@gmail.com"
+
+        val SOCIAL_LABELS = listOf(
+            "", "Telegram", "GitHub", "YouTube", "X / Twitter", "Instagram", "TikTok", "Discord", "Website"
+        )
+
+        fun normalizeSocialUrl(socialLabel: String?, rawInput: String?): String {
+            val input = rawInput.orEmpty().trim()
+            if (input.isEmpty()) return ""
+            if (input.startsWith("https://", ignoreCase = true)) return input
+            if (input.startsWith("http://", ignoreCase = true)) return "https://" + input.substring(7)
+            val cleanHandle = input.trimStart('@').trim('/')
+            if (input.contains('.') && !input.contains(' ')) return "https://" + input.trimStart('/')
+            return when (socialLabel.orEmpty().trim()) {
+                "Telegram" -> "https://t.me/$cleanHandle"
+                "GitHub" -> "https://github.com/$cleanHandle"
+                "YouTube" -> "https://youtube.com/@$cleanHandle"
+                "X / Twitter" -> "https://x.com/$cleanHandle"
+                "Instagram" -> "https://instagram.com/$cleanHandle"
+                "TikTok" -> "https://tiktok.com/@$cleanHandle"
+                "Discord" -> "https://discord.gg/$cleanHandle"
+                else -> "https://$cleanHandle"
+            }
+        }
 
         const val MAX_UPLOAD_BYTES = 200L * 1024L * 1024L
         const val MAX_PREVIEW_BYTES = 15L * 1024L * 1024L
@@ -224,6 +264,10 @@ class DiscoverService(private val context: Context) {
                 val sizeBytes = readFsLong(fields, "sizeBytes")
                 val createdAtMs = readFsTimestampMs(fields, "createdAt")
                 val authorUid = readFsString(fields, "uid")
+                val authorPhotoUrl = readFsString(fields, "authorPhotoUrl")
+                val authorSocialUrl = readFsString(fields, "authorSocialUrl")
+                val authorSocialLabel = readFsString(fields, "authorSocialLabel")
+                val isVerifiedCreator = readFsBool(fields, "isVerifiedCreator")
 
                 results.add(
                     DiscoverWallpaperEntry(
@@ -239,6 +283,10 @@ class DiscoverService(private val context: Context) {
                         sizeBytes = sizeBytes,
                         isCommunity = true,
                         authorUid = authorUid,
+                        authorPhotoUrl = authorPhotoUrl,
+                        authorSocialUrl = authorSocialUrl,
+                        authorSocialLabel = authorSocialLabel,
+                        isVerifiedCreator = isVerifiedCreator,
                         updatedAtMs = createdAtMs
                     )
                 )
@@ -410,6 +458,7 @@ class DiscoverService(private val context: Context) {
             val jwtInfo = parseJwtEmailInfo(idToken)
             val email = jwtInfo.first.ifBlank { params["email"].orEmpty().trim() }
 
+            val remoteProfile = runCatching { fetchCreatorProfileInternal(uid, idToken) }.getOrNull()
             val session = GoogleCreatorSession(
                 uid = uid,
                 idToken = idToken,
@@ -417,7 +466,8 @@ class DiscoverService(private val context: Context) {
                 expiresAtMs = System.currentTimeMillis() + 50L * 60_000L,
                 displayName = displayName,
                 email = email,
-                photoUrl = photoUrl
+                photoUrl = photoUrl,
+                profile = remoteProfile
             )
             googleAuthMutex.withLock {
                 cachedGoogleSession = session
@@ -426,6 +476,113 @@ class DiscoverService(private val context: Context) {
             val account = toPublicGoogleAccount(session)
             _googleAccount.value = account
             account
+        }
+    }
+
+    suspend fun fetchCreatorProfile(uid: String): DiscoverCreatorProfile? = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext null
+        val token = ensureValidGoogleSession()?.idToken
+        fetchCreatorProfileInternal(uid.trim(), token)
+    }
+
+    private fun fetchCreatorProfileInternal(uid: String, bearerToken: String?): DiscoverCreatorProfile? {
+        val docUrl =
+            "https://firestore.googleapis.com/v1/projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/$CREATOR_PROFILES_COLLECTION/${Uri.encode(uid)}"
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(docUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                requestMethod = "GET"
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+            }
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val fields = JSONObject(body).optJSONObject("fields") ?: return null
+            DiscoverCreatorProfile(
+                uid = readFsString(fields, "uid").ifBlank { uid },
+                displayName = readFsString(fields, "displayName"),
+                handle = readFsString(fields, "handle"),
+                bio = readFsString(fields, "bio"),
+                photoUrl = readFsString(fields, "photoUrl"),
+                socialLabel = readFsString(fields, "socialLabel"),
+                socialUrl = readFsString(fields, "socialUrl")
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun saveMyCreatorProfile(
+        displayName: String,
+        handle: String,
+        bio: String,
+        socialLabel: String,
+        socialInput: String
+    ): Result<DiscoverCreatorProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val session = ensureValidGoogleSession()
+                ?: error("Sign in with Google first to edit your Creator Profile.")
+            val safeName = displayName.trim().take(50)
+            require(safeName.length >= 2) { "Display name must be at least 2 characters." }
+            var safeHandle = handle.trim().take(32)
+            if (safeHandle.isNotBlank() && !safeHandle.startsWith("@")) safeHandle = "@$safeHandle"
+            if (safeHandle.isNotBlank() && !Regex("^@?[a-zA-Z0-9._-]{2,31}$").matches(safeHandle)) {
+                error("Handle can only contain letters, numbers, '.', '_', '-' (2-31 chars).")
+            }
+            val safeBio = bio.trim().take(180)
+            val safeSocialLabel = socialLabel.trim().takeIf { it in SOCIAL_LABELS } ?: ""
+            val safeSocialUrl = if (safeSocialLabel.isBlank()) "" else normalizeSocialUrl(safeSocialLabel, socialInput).take(300)
+            if (safeSocialUrl.isNotBlank() && (!safeSocialUrl.startsWith("https://") || safeSocialUrl.length < 12)) {
+                error("Enter a valid social handle or HTTPS URL.")
+            }
+            val safePhoto = session.photoUrl.trim().takeIf { it.startsWith("https://") && it.length in 12..500 } ?: ""
+
+            val docPath = "projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/$CREATOR_PROFILES_COLLECTION/${session.uid}"
+            val fields = JSONObject().apply {
+                put("uid", JSONObject().put("stringValue", session.uid))
+                put("displayName", JSONObject().put("stringValue", safeName))
+                put("handle", JSONObject().put("stringValue", safeHandle))
+                put("bio", JSONObject().put("stringValue", safeBio))
+                put("photoUrl", JSONObject().put("stringValue", safePhoto))
+                put("socialLabel", JSONObject().put("stringValue", safeSocialLabel))
+                put("socialUrl", JSONObject().put("stringValue", safeSocialUrl))
+            }
+            val writeObj = JSONObject().apply {
+                put("update", JSONObject().apply {
+                    put("name", docPath)
+                    put("fields", fields)
+                })
+                put("updateTransforms", JSONArray().put(
+                    JSONObject().put("fieldPath", "updatedAt").put("setToServerValue", "REQUEST_TIME")
+                ))
+            }
+            val commitBody = JSONObject().put("writes", JSONArray().put(writeObj)).toString()
+            val (code, errBody) = postJson(FIRESTORE_COMMIT_URL, commitBody, session.idToken)
+            if (code !in 200..299) {
+                error("Could not save profile (HTTP $code)${if (errBody.isNotBlank()) ": $errBody" else ""}")
+            }
+
+            val saved = DiscoverCreatorProfile(
+                uid = session.uid,
+                displayName = safeName,
+                handle = safeHandle,
+                bio = safeBio,
+                photoUrl = safePhoto,
+                socialLabel = safeSocialLabel,
+                socialUrl = safeSocialUrl
+            )
+            googleAuthMutex.withLock {
+                val updated = session.copy(displayName = safeName, profile = saved)
+                cachedGoogleSession = updated
+                saveGoogleSessionQuietly(updated)
+                _googleAccount.value = toPublicGoogleAccount(updated)
+            }
+            saved
         }
     }
 
@@ -848,6 +1005,14 @@ class DiscoverService(private val context: Context) {
                 put("hidden", JSONObject().put("booleanValue", false))
                 if (googleSession != null) {
                     put("isVerifiedCreator", JSONObject().put("booleanValue", true))
+                    val p = googleSession.profile
+                    val photo = (p?.photoUrl?.ifBlank { googleSession.photoUrl } ?: googleSession.photoUrl)
+                        .takeIf { it.startsWith("https://") && it.length in 12..500 } ?: ""
+                    val sLabel = p?.socialLabel?.takeIf { it in SOCIAL_LABELS } ?: ""
+                    val sUrl = p?.socialUrl?.takeIf { it.startsWith("https://") && it.length in 12..300 } ?: ""
+                    if (photo.isNotBlank()) put("authorPhotoUrl", JSONObject().put("stringValue", photo))
+                    if (sLabel.isNotBlank()) put("authorSocialLabel", JSONObject().put("stringValue", sLabel))
+                    if (sUrl.isNotBlank()) put("authorSocialUrl", JSONObject().put("stringValue", sUrl))
                 }
             }
 
@@ -1211,6 +1376,18 @@ class DiscoverService(private val context: Context) {
         val uid = o.optString("uid")
         val refreshToken = o.optString("refreshToken")
         if (uid.isBlank() || refreshToken.isBlank()) return@runCatching null
+        val pObj = o.optJSONObject("profile")
+        val profile = pObj?.let {
+            DiscoverCreatorProfile(
+                uid = it.optString("uid", uid),
+                displayName = it.optString("displayName"),
+                handle = it.optString("handle"),
+                bio = it.optString("bio"),
+                photoUrl = it.optString("photoUrl"),
+                socialLabel = it.optString("socialLabel"),
+                socialUrl = it.optString("socialUrl")
+            )
+        }
         GoogleCreatorSession(
             uid = uid,
             idToken = o.optString("idToken"),
@@ -1218,7 +1395,8 @@ class DiscoverService(private val context: Context) {
             expiresAtMs = o.optLong("expiresAtMs", 0L),
             displayName = o.optString("displayName", "AliveWall Creator"),
             email = o.optString("email"),
-            photoUrl = o.optString("photoUrl")
+            photoUrl = o.optString("photoUrl"),
+            profile = profile
         )
     }.getOrNull()
 
@@ -1232,6 +1410,17 @@ class DiscoverService(private val context: Context) {
                 put("displayName", session.displayName)
                 put("email", session.email)
                 put("photoUrl", session.photoUrl)
+                session.profile?.let { p ->
+                    put("profile", JSONObject().apply {
+                        put("uid", p.uid)
+                        put("displayName", p.displayName)
+                        put("handle", p.handle)
+                        put("bio", p.bio)
+                        put("photoUrl", p.photoUrl)
+                        put("socialLabel", p.socialLabel)
+                        put("socialUrl", p.socialUrl)
+                    })
+                }
             }
             googleSessionFile.writeText(o.toString())
         }
@@ -1242,13 +1431,16 @@ class DiscoverService(private val context: Context) {
         val (jwtEmail, emailVerified) = parseJwtEmailInfo(session.idToken)
         val effectiveEmail = jwtEmail.ifBlank { session.email }
         val isAdmin = emailVerified && effectiveEmail.equals(ADMIN_EMAIL, ignoreCase = true)
+        val effectiveName = session.profile?.displayName?.ifBlank { null }
+            ?: session.displayName.ifBlank { effectiveEmail.ifBlank { "Creator" } }
         return DiscoverGoogleAccount(
             isSignedIn = true,
             uid = session.uid,
-            displayName = session.displayName.ifBlank { effectiveEmail.ifBlank { "Creator" } },
+            displayName = effectiveName,
             email = effectiveEmail,
-            photoUrl = session.photoUrl,
-            isAdminModerator = isAdmin
+            photoUrl = session.profile?.photoUrl?.ifBlank { null } ?: session.photoUrl,
+            isAdminModerator = isAdmin,
+            profile = session.profile
         )
     }
 

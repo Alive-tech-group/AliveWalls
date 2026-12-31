@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
             var showImportSheet by remember { mutableStateOf(false) }
             var showDiscoverSheet by remember { mutableStateOf(false) }
             var discoverUploadTarget by remember { mutableStateOf<com.alivewall.app.data.WallpaperItem?>(null) }
+            var discoverBatchUploadTargets by remember { mutableStateOf<List<com.alivewall.app.data.WallpaperItem>>(emptyList()) }
 
             val pagerState = rememberPagerState(
                 initialPage = selectedTab.ordinal,
@@ -326,13 +327,27 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onOpenDiscover = {
                                                 discoverUploadTarget = null
+                                                discoverBatchUploadTargets = emptyList()
                                                 openDiscover()
                                             },
                                             onActivateSystemChooser = ::launchLiveWallpaperChooser,
                                             onDeleteWallpaper = viewModel::deleteWallpaper,
+                                            onBatchDeleteWallpapers = viewModel::deleteWallpapers,
                                             onShareWallpaper = ::shareWallpaper,
                                             onPublishToDiscover = { item ->
+                                                discoverBatchUploadTargets = emptyList()
                                                 discoverUploadTarget = item
+                                                viewModel.loadDiscoverCatalog()
+                                                showDiscoverSheet = true
+                                            },
+                                            onBatchPublishToDiscover = { items ->
+                                                if (items.size == 1) {
+                                                    discoverBatchUploadTargets = emptyList()
+                                                    discoverUploadTarget = items.first()
+                                                } else {
+                                                    discoverUploadTarget = null
+                                                    discoverBatchUploadTargets = items
+                                                }
                                                 viewModel.loadDiscoverCatalog()
                                                 showDiscoverSheet = true
                                             },
@@ -434,22 +449,29 @@ class MainActivity : ComponentActivity() {
                                 uploadProgress = discoverUploadProgress,
                                 localLibrary = wallpapers,
                                 initialUploadWallpaper = discoverUploadTarget,
+                                initialBatchUploadWallpapers = discoverBatchUploadTargets,
                                 googleAccount = discoverGoogleAccount,
                                 onSignInWithGoogle = { openExternalUrl(viewModel.getGoogleSignInUrl()) },
                                 onSignOutGoogle = viewModel::signOutGoogle,
                                 onDeleteEntry = viewModel::deleteDiscoverEntry,
+                                onFetchCreatorProfile = viewModel::fetchCreatorProfile,
+                                onSaveCreatorProfile = viewModel::saveMyCreatorProfile,
+                                onBatchUpload = viewModel::uploadBatchToDiscover,
+                                onOpenUrl = ::openExternalUrl,
                                 onRefresh = viewModel::loadDiscoverCatalog,
                                 onOpenGitHub = { openExternalUrl(DiscoverService.REPOSITORY_URL) },
                                 onDownloadEntry = { entry ->
                                     viewModel.downloadAndImportDiscover(entry)
                                     showDiscoverSheet = false
                                     discoverUploadTarget = null
+                                    discoverBatchUploadTargets = emptyList()
                                 },
                                 onLoadPreviewFile = viewModel::loadDiscoverPreviewFile,
                                 onUpload = viewModel::uploadToDiscover,
                                 onDismiss = {
                                     showDiscoverSheet = false
                                     discoverUploadTarget = null
+                                    discoverBatchUploadTargets = emptyList()
                                 }
                             )
                         }

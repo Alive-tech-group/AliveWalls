@@ -106,13 +106,24 @@ object ImportUtils {
         ) {
             return ArchiveKind.SINGLE_WEB
         }
+        val weProjectFile = File(contentRoot, "project.json")
+        if (weProjectFile.isFile) {
+            val weMeta = parseWallpaperEngineProject(runCatching { weProjectFile.readText() }.getOrDefault(""))
+            if (findEntryHtml(contentRoot, weMeta.fileName) != null) {
+                return ArchiveKind.SINGLE_WEB
+            }
+        }
         val hasNestedZip = contentRoot.walkTopDown()
             .any { it.isFile && it.extension.equals("zip", ignoreCase = true) }
         if (hasNestedZip) {
             return ArchiveKind.MULTI_ZIP_BUNDLE
         }
         val subDirs = contentRoot.listFiles()?.filter { it.isDirectory && it.name != "__MACOSX" }.orEmpty()
-        val webFolderCount = subDirs.count { findEntryHtml(it, null) != null }
+        val webFolderCount = subDirs.count { sub ->
+            val weFile = File(sub, "project.json").takeIf { it.isFile }
+                ?.let { parseWallpaperEngineProject(runCatching { it.readText() }.getOrDefault("")).fileName }
+            findEntryHtml(sub, weFile) != null
+        }
         if (webFolderCount >= 2) {
             return ArchiveKind.MULTI_FOLDER_WEB
         }
@@ -135,6 +146,17 @@ object ImportUtils {
             description = obj.optString("Desc").ifBlank { null },
             fileName = obj.optString("FileName").ifBlank { null },
             thumbnail = obj.optString("Thumbnail").ifBlank { null }
+        )
+    }
+
+    fun parseWallpaperEngineProject(jsonText: String): LivelyInfoMetadata {
+        val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return LivelyInfoMetadata()
+        return LivelyInfoMetadata(
+            title = obj.optString("title").ifBlank { null },
+            author = obj.optString("author").ifBlank { "Wallpaper Engine" },
+            description = obj.optString("description").ifBlank { null },
+            fileName = obj.optString("file").ifBlank { null },
+            thumbnail = obj.optString("preview").ifBlank { null }
         )
     }
 
@@ -749,7 +771,12 @@ class WallpaperImporter(
         val contentRoot = ImportUtils.unwrapSingleRootDir(rootDir)
 
         val infoFile = File(contentRoot, "LivelyInfo.json").takeIf { it.exists() }
-        val meta = infoFile?.let { ImportUtils.parseLivelyInfo(it.readText()) } ?: LivelyInfoMetadata()
+        val weProjectFile = File(contentRoot, "project.json").takeIf { it.exists() }
+        val meta = when {
+            infoFile != null -> ImportUtils.parseLivelyInfo(infoFile.readText())
+            weProjectFile != null -> ImportUtils.parseWallpaperEngineProject(weProjectFile.readText())
+            else -> LivelyInfoMetadata()
+        }
 
         val entryHtml = ImportUtils.findEntryHtml(contentRoot, meta.fileName)
             ?: throw IllegalStateException("No HTML entry file found (expected index.html or LivelyInfo.json FileName)")

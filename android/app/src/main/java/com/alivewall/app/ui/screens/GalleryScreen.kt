@@ -45,7 +45,9 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
@@ -119,8 +121,10 @@ fun GalleryScreen(
     onOpenDiscover: () -> Unit,
     onActivateSystemChooser: () -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
+    onBatchDeleteWallpapers: (List<WallpaperItem>) -> Unit = {},
     onShareWallpaper: (WallpaperItem) -> Unit,
     onPublishToDiscover: (WallpaperItem) -> Unit,
+    onBatchPublishToDiscover: (List<WallpaperItem>) -> Unit = {},
     onImportZip: () -> Unit,
     onImportFolder: () -> Unit,
     onImportImage: () -> Unit,
@@ -134,7 +138,10 @@ fun GalleryScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
+    var pendingBatchDelete by remember { mutableStateOf<List<WallpaperItem>>(emptyList()) }
     var actionTarget by remember { mutableStateOf<WallpaperItem?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectionMode = selectedIds.isNotEmpty()
 
     val activeItem = remember(wallpapers, activeWallpaperId) {
         wallpapers.find { it.id == activeWallpaperId } ?: wallpapers.firstOrNull()
@@ -410,6 +417,91 @@ fun GalleryScreen(
                     )
                 }
 
+                if (selectionMode) {
+                    item(span = { GridItemSpan(2) }) {
+                        val selectedItems = remember(wallpapers, selectedIds) {
+                            wallpapers.filter { selectedIds.contains(it.id) }
+                        }
+                        val uploadableCount = selectedItems.count { it.type != WallpaperType.WEB_URL }
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${selectedItems.size} selected",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(onClick = {
+                                            haptics.tick()
+                                            selectedIds = if (selectedIds.size == filtered.size) {
+                                                emptySet()
+                                            } else {
+                                                filtered.map { it.id }.toSet()
+                                            }
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SelectAll,
+                                                contentDescription = "Select all",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            haptics.lowTick()
+                                            selectedIds = emptySet()
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Cancel selection",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        enabled = uploadableCount > 0,
+                                        onClick = {
+                                            haptics.confirm()
+                                            onBatchPublishToDiscover(selectedItems)
+                                            selectedIds = emptySet()
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Publish ($uploadableCount)")
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            haptics.thud()
+                                            pendingBatchDelete = selectedItems
+                                        },
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Delete")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (filtered.isEmpty()) {
                     item(span = { GridItemSpan(2) }) {
                         Surface(
@@ -431,17 +523,24 @@ fun GalleryScreen(
                     }
                 } else {
                     items(filtered, key = { it.id }) { item ->
+                        val isSelected = selectedIds.contains(item.id)
                         WallpaperGridCard(
                             item = item,
                             isActive = item.id == activeWallpaperId,
                             isFavorite = favoriteIds.contains(item.id),
+                            selectionMode = selectionMode,
+                            isSelected = isSelected,
                             onClick = {
                                 haptics.click()
-                                actionTarget = item
+                                if (selectionMode) {
+                                    selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                } else {
+                                    actionTarget = item
+                                }
                             },
                             onLongClick = {
                                 haptics.thud()
-                                pendingDelete = item
+                                selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
                             },
                             onToggleFavorite = {
                                 haptics.lowTick()
@@ -481,6 +580,10 @@ fun GalleryScreen(
                 actionTarget = null
                 onShareWallpaper(item)
             },
+            onSelect = {
+                actionTarget = null
+                selectedIds = selectedIds + item.id
+            },
             onToggleFavorite = {
                 onToggleFavorite(item)
             },
@@ -489,6 +592,30 @@ fun GalleryScreen(
                 pendingDelete = item
             },
             onDismiss = { actionTarget = null }
+        )
+    }
+
+    if (pendingBatchDelete.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { pendingBatchDelete = emptyList() },
+            icon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+            title = { Text("Remove ${pendingBatchDelete.size} wallpapers?") },
+            text = { Text("Delete the selected wallpapers and their saved properties, effects, and presets?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptics.error()
+                    onBatchDeleteWallpapers(pendingBatchDelete)
+                    pendingBatchDelete = emptyList()
+                    selectedIds = emptySet()
+                }) {
+                    Text("Delete all", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBatchDelete = emptyList() }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 
@@ -526,6 +653,7 @@ private fun WallpaperActionsBottomSheet(
     onCustomize: () -> Unit,
     onPublishToDiscover: () -> Unit,
     onShare: () -> Unit,
+    onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -616,6 +744,12 @@ private fun WallpaperActionsBottomSheet(
                     subtitle = if (item.type == WallpaperType.WEB_URL) "Share live URL" else "Share file or .zip package",
                     icon = Icons.Rounded.Share,
                     onClick = onShare
+                )
+                ActionListItem(
+                    title = "Select Multiple",
+                    subtitle = "Batch publish to Discover or delete multiple wallpapers",
+                    icon = Icons.Rounded.SelectAll,
+                    onClick = onSelect
                 )
                 ActionListItem(
                     title = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
@@ -746,6 +880,8 @@ private fun WallpaperGridCard(
     item: WallpaperItem,
     isActive: Boolean,
     isFavorite: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -756,7 +892,11 @@ private fun WallpaperGridCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceBright,
-        border = if (isActive) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        border = when {
+            isSelected -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
+            isActive -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+            else -> null
+        },
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.72f)
@@ -832,33 +972,14 @@ private fun WallpaperGridCard(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (thumbBitmap != null) Color.Black.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
-                            .clickable(onClick = onToggleFavorite),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (selectionMode) {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (isFavorite) Color(0xFFFB7185)
+                            imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = if (isSelected) "Selected" else "Not selected",
+                            tint = if (isSelected) MaterialTheme.colorScheme.primary
                             else if (thumbBitmap != null) Color.White
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    if (isActive) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Active",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     } else {
                         Box(
@@ -869,15 +990,45 @@ private fun WallpaperGridCard(
                                     if (thumbBitmap != null) Color.Black.copy(alpha = 0.45f)
                                     else MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
-                                .clickable(onClick = onDeleteClick),
+                                .clickable(onClick = onToggleFavorite),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete",
-                                tint = if (thumbBitmap != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (isFavorite) Color(0xFFFB7185)
+                                else if (thumbBitmap != null) Color.White
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
+                        }
+
+                        if (isActive) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Active",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (thumbBitmap != null) Color.Black.copy(alpha = 0.45f)
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    )
+                                    .clickable(onClick = onDeleteClick),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete",
+                                    tint = if (thumbBitmap != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }

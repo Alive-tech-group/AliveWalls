@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alivewall.app.AliveWallApp
 import com.alivewall.app.data.DiscoverCatalogResult
+import com.alivewall.app.data.DiscoverCreatorProfile
 import com.alivewall.app.data.DiscoverGoogleAccount
 import com.alivewall.app.data.DiscoverUploadProgress
 import com.alivewall.app.data.DiscoverUploadRequest
@@ -472,6 +473,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun uploadBatchToDiscover(
+        items: List<WallpaperItem>,
+        author: String,
+        category: String,
+        onDone: () -> Unit
+    ) {
+        if (_discoverUploadProgress.value != null || items.isEmpty()) return
+        viewModelScope.launch {
+            val uploadable = items.filter { it.type != WallpaperType.WEB_URL }
+            if (uploadable.isEmpty()) {
+                _toastEvents.tryEmit("No uploadable wallpapers selected")
+                return@launch
+            }
+            var succeeded = 0
+            val total = uploadable.size
+            for ((index, item) in uploadable.withIndex()) {
+                val basePct = (index * 100) / total
+                val spanPct = (100 / total).coerceAtLeast(1)
+                _discoverUploadProgress.value = DiscoverUploadProgress(
+                    basePct,
+                    "[${index + 1}/$total] Preparing \"${item.title}\"..."
+                )
+                val req = DiscoverUploadRequest(
+                    title = item.title,
+                    author = author,
+                    category = category,
+                    description = item.description,
+                    libraryWallpaper = item
+                )
+                val res = discoverService.uploadAndPublish(req, wallpaperRepo) { p ->
+                    val overall = (basePct + (p.percent * spanPct) / 100).coerceIn(0, 99)
+                    _discoverUploadProgress.value = DiscoverUploadProgress(
+                        overall,
+                        "[${index + 1}/$total] ${item.title}: ${p.status}"
+                    )
+                }
+                if (res.isSuccess) succeeded++
+            }
+            _discoverUploadProgress.value = null
+            _toastEvents.tryEmit("Published $succeeded of $total wallpaper${if (total == 1) "" else "s"} to Discover!")
+            onDone()
+            loadDiscoverCatalog()
+        }
+    }
+
+    suspend fun fetchCreatorProfile(uid: String): DiscoverCreatorProfile? =
+        discoverService.fetchCreatorProfile(uid)
+
+    fun saveMyCreatorProfile(
+        displayName: String,
+        handle: String,
+        bio: String,
+        socialLabel: String,
+        socialInput: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = discoverService.saveMyCreatorProfile(displayName, handle, bio, socialLabel, socialInput)
+            res.onSuccess { p ->
+                val socialSuffix = if (p.socialLabel.isNotBlank()) " • ${p.socialLabel} linked" else ""
+                _toastEvents.tryEmit("Profile saved (${p.displayName})$socialSuffix")
+                onDone()
+            }.onFailure { err ->
+                _toastEvents.tryEmit("Save failed: ${err.message ?: "Invalid profile"}")
+            }
+        }
+    }
+
     fun getGoogleSignInUrl(): String = discoverService.beginGoogleSignInUrl()
 
     fun handleGoogleAuthCallback(uri: Uri) {
@@ -727,6 +796,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { err ->
                     _toastEvents.tryEmit("Export failed: ${err.message ?: "Could not write ZIP"}")
                 }
+        }
+    }
+
+    fun deleteWallpapers(items: List<WallpaperItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            var removed = 0
+            val activeId = settingsRepo.getCurrent().activeWallpaperId
+            var removedActive = false
+            for (item in items) {
+                if (item.id == activeId) removedActive = true
+                if (wallpaperRepo.deleteWallpaper(item.id)) removed++
+            }
+            if (removed > 0) {
+                val remaining = wallpaperRepo.wallpapersFlow.value
+                val next = remaining.firstOrNull()
+                if (removedActive) {
+                    settingsRepo.setActiveWallpaper(next?.id.orEmpty())
+                }
+                if (items.any { it.id == _selectedWallpaper.value?.id }) {
+                    if (next != null) loadSelectedState(next)
+                    else {
+                        _selectedWallpaper.value = null
+                        _selectedProperties.value = emptyList()
+                        _selectedEffects.value = WallpaperVisualEffects()
+                        _selectedPresets.value = emptyList()
+                    }
+                }
+                _toastEvents.tryEmit("Removed $removed wallpaper${if (removed == 1) "" else "s"}")
+            }
         }
     }
 
